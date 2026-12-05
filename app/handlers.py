@@ -466,7 +466,19 @@ async def handle_doji(alert: BotAlert) -> dict:
     # about the market, also the ones that are not bought.
     # The red candle is no Doji: it neither counts here nor gets the breadth risk.
     breadth = 0 if alert.tier == "red" else _breadth.add(time.time(), alert.symbol)
-    result = await _handle_doji(alert, breadth)
+    try:
+        result = await _handle_doji(alert, breadth)
+    except Exception as exc:
+        # Still journal the alert (e.g. IBKR down, 28.11.-05.12.), so no signal
+        # goes missing from the journal; the caller logs the traceback.
+        _journal_doji_signal(alert, breadth, {"status": "error", "reason": type(exc).__name__,
+                                              "detail": str(exc)[:300]})
+        raise
+    _journal_doji_signal(alert, breadth, result)
+    return result
+
+
+def _journal_doji_signal(alert: BotAlert, breadth: int, result: dict) -> None:
     try:
         journal.append_row(_signals_file(alert.tier), journal.SIGNAL_FIELDS, {
             "time_utc": journal.now_utc(),
@@ -492,7 +504,6 @@ async def handle_doji(alert: BotAlert) -> dict:
         })
     except Exception:
         logger.exception("Could not write the Doji signal journal")
-    return result
 
 
 def _order_detail(trade) -> str:

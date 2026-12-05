@@ -202,6 +202,19 @@ class DojiEntry(unittest.TestCase):
             row = list(csv.DictReader(fh))[-1]
         self.assertEqual(row["candle_low"], "")
 
+    def test_alert_is_journaled_when_ibkr_fails(self):
+        fake = FakeIBKR(99.98, 100.02, 100.02)
+
+        async def down(*a, **k):
+            raise ConnectionError("Not connected")
+        fake.qualify_stock = down                      # the first IBKR call when the gateway is gone
+        with self.assertRaises(ConnectionError):
+            self.enter(fake, alert(symbol="OUT"))
+        with open(SIGNALS) as fh:
+            row = list(csv.DictReader(fh))[-1]
+        self.assertEqual((row["symbol"], row["status"], row["reason"]), ("OUT", "error", "ConnectionError"))
+        self.assertIn("Not connected", row["detail"])
+
     def test_bid_just_above_the_stop_still_buys(self):
         fake = FakeIBKR(bid=99.05, ask=99.10, fill=99.10)
         res = self.enter(fake, alert())
