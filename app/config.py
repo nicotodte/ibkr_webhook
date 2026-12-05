@@ -165,6 +165,14 @@ class Settings(BaseSettings):
     tf_signals_file: str = "/data/tf_signals.csv"
     tf_trades_file: str = "/data/tf_trades.csv"
     tf_ladder_file: str = "/data/tf_ladder.csv"
+    # Ladder alerts (stop to entry, level sells, exit) that reach the bot
+    # before their entry has been bought -- TradingView often delivers the
+    # 0.843 alert a few seconds before the entry -- are kept this long and
+    # applied right after the buy. 0 switches it off.
+    tf_ladder_buffer_seconds: float = 600.0
+    # Before applying them, wait at most this long for IBKR to show the new
+    # (or, after a sell, the reduced) position, so nothing is sold twice.
+    tf_ladder_position_wait_seconds: float = 10.0
     # Every version of the bot (code + settings) with what changed, and the
     # alert texts the bot ignores. Kept so results can be compared over time.
     versions_file: str = "/data/versions.csv"

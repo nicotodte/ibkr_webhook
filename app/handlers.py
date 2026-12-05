@@ -219,6 +219,7 @@ async def handle_entry(alert: BotAlert) -> dict:
             stand=journal.STAND,
         ),
     )
+    await _replay_buffered_ladder(alert.symbol, alert.trade_id)
 
     return {
         "status": "submitted",
@@ -237,12 +238,14 @@ async def handle_entry(alert: BotAlert) -> dict:
 async def handle_stop_to_breakeven(alert: BotAlert) -> dict:
     state = await position_store.get(alert.symbol)
     if not state or state.status != "open":
+        _buffer_ladder(alert)
         return {"status": "ignored", "reason": "no_open_position"}
     if state.trade_id != alert.trade_id:
         logger.warning(
             "stop_to_breakeven trade_id mismatch for %s: have %s, got %s",
             alert.symbol, state.trade_id, alert.trade_id,
         )
+        _buffer_ladder(alert)
         return {"status": "ignored", "reason": "trade_id_mismatch"}
 
     pos = await ibkr_client.get_position(alert.symbol)
@@ -268,12 +271,14 @@ async def handle_stop_to_breakeven(alert: BotAlert) -> dict:
 async def handle_level(alert: BotAlert) -> dict:
     state = await position_store.get(alert.symbol)
     if not state or state.status != "open":
+        _buffer_ladder(alert)
         return {"status": "ignored", "reason": "no_open_position"}
     if state.trade_id != alert.trade_id:
         logger.warning(
             "level trade_id mismatch for %s: have %s, got %s",
             alert.symbol, state.trade_id, alert.trade_id,
         )
+        _buffer_ladder(alert)
         return {"status": "ignored", "reason": "trade_id_mismatch"}
     if alert.new_stop is None:
         return {"status": "rejected", "reason": "level alert requires 'new_stop'"}
@@ -316,12 +321,14 @@ async def handle_level(alert: BotAlert) -> dict:
 async def handle_exit_all(alert: BotAlert) -> dict:
     state = await position_store.get(alert.symbol)
     if not state or state.status != "open":
+        _buffer_ladder(alert)
         return {"status": "ignored", "reason": "no_open_position"}
     if state.trade_id != alert.trade_id:
         logger.warning(
             "exit_all trade_id mismatch for %s: have %s, got %s",
             alert.symbol, state.trade_id, alert.trade_id,
         )
+        _buffer_ladder(alert)
         return {"status": "ignored", "reason": "trade_id_mismatch"}
 
     pos = await ibkr_client.get_position(alert.symbol)
@@ -960,11 +967,11 @@ TF_JOURNAL_SETTLE_SECONDS = 10
 TF_MIN_AGE_BEFORE_CLOSE_CHECK_SECONDS = 90
 
 
-def log_tf_signal(alert: BotAlert, result: dict):
+def log_tf_signal(alert: BotAlert, result: dict, ladder_log: bool = True):
     """One row in tf_signals.csv per TF alert. Ladder alerts for a symbol
     without an open trade are left out there (Pine fires them whether or not
     the bot bought) and go to tf_ladder.csv instead. Never raises."""
-    if alert.event != "entry":
+    if alert.event != "entry" and ladder_log:
         try:
             journal.append_row(settings.tf_ladder_file, journal.TF_LADDER_FIELDS, {
                 "time_utc": journal.now_utc(),
@@ -1097,3 +1104,84 @@ async def manage_tf_positions():
                     await _tf_finalize(state)
         except Exception:
             logger.exception("TF journal check failed for %s", state.symbol)
+
+
+# ─────────────────────────────── ladder alerts that come before their entry
+
+# (symbol, trade_id) -> [(time.monotonic(), alert)], see tf_ladder_buffer_seconds.
+_pending_ladder: dict = {}
+# Replays run in the background so the entry webhook answers at once (and
+# TradingView doesn't time out); tests set this to False to run them inline.
+LADDER_REPLAY_IN_BACKGROUND = True
+_bg_tasks: set = set()
+
+
+def _buffer_ladder(alert: BotAlert):
+    """Keeps a ladder alert that found no matching open trade, in case its
+    entry is still on the way or being bought."""
+    ttl = settings.tf_ladder_buffer_seconds
+    now = time.monotonic()
+    for key in list(_pending_ladder):
+        kept = [(t, a) for t, a in _pending_ladder[key] if now - t <= ttl]
+        if kept:
+            _pending_ladder[key] = kept
+        else:
+            del _pending_ladder[key]
+    if ttl > 0:
+        _pending_ladder.setdefault((alert.symbol, alert.trade_id), []).append((now, alert))
+
+
+async def _wait_for_position(symbol: str, quantity: int, timeout: float) -> bool:
+    deadline = time.monotonic() + timeout
+    while True:
+        pos = await ibkr_client.get_position(symbol)
+        if (int(pos.position) if pos else 0) == quantity:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        await asyncio.sleep(0.5)
+
+
+async def apply_buffered_ladder(symbol: str, trade_id: str):
+    """Applies, in order, the ladder alerts of this trade that arrived before
+    it was bought. Stops at the first one IBKR's position does not allow yet:
+    better a missed step than shares sold twice."""
+    now = time.monotonic()
+    items = [a for t, a in _pending_ladder.pop((symbol, trade_id), [])
+             if now - t <= settings.tf_ladder_buffer_seconds]
+    handlers_by_event = {
+        "stop_to_breakeven": handle_stop_to_breakeven,
+        "level": handle_level,
+        "exit_all": handle_exit_all,
+    }
+    for a in items:
+        state = await position_store.get(symbol)
+        if not state or state.status != "open" or state.trade_id != trade_id:
+            break
+        if not await _wait_for_position(symbol, state.quantity, settings.tf_ladder_position_wait_seconds):
+            logger.warning(
+                "Not applying %s buffered ladder alert(s) for %s: IBKR does not show %s shares yet",
+                len(items), symbol, state.quantity,
+            )
+            break
+        result = await handlers_by_event[a.event](a)
+        logger.info("Applied buffered %s %s for %s after the buy: %s", a.event, a.level or "", symbol, result)
+        log_tf_signal(a, {**result, "nachgeholt": "ja"}, ladder_log=False)
+
+
+async def _replay_buffered_ladder(symbol: str, trade_id: str):
+    if (symbol, trade_id) not in _pending_ladder:
+        return
+
+    async def run():
+        try:
+            await apply_buffered_ladder(symbol, trade_id)
+        except Exception:
+            logger.exception("Applying buffered ladder alerts for %s failed", symbol)
+
+    if LADDER_REPLAY_IN_BACKGROUND:
+        task = asyncio.get_running_loop().create_task(run())
+        _bg_tasks.add(task)
+        task.add_done_callback(_bg_tasks.discard)
+    else:
+        await run()
