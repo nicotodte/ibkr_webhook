@@ -192,6 +192,17 @@ class Settings(BaseSettings):
     # persisted so it survives a webhook container restart.
     state_file: str = "/data/positions.json"
 
+    # Phone warnings via Telegram (notify.py, watchdog.py). Off unless
+    # TELEGRAM_BOT_TOKEN is set; TELEGRAM_CHAT_ID may stay empty, the chat
+    # that last wrote to the Telegram bot is used and kept in telegram_chat_file.
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
+    telegram_chat_file: str = "/data/telegram_chat.txt"
+    # Warn when IBKR has been disconnected this long (weekdays 09:00-16:00
+    # New York time), repeat every alert_repeat_minutes while it stays down.
+    alert_disconnect_minutes: float = 5.0
+    alert_repeat_minutes: float = 60.0
+
     # If true, alerts are validated/sized/checked but no order is sent to IBKR.
     dry_run: bool = False
 

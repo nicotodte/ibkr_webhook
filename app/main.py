@@ -22,6 +22,8 @@ from handlers import (
 )
 import journal
 import mr_shadow
+import notify
+import watchdog
 import stand
 import tf_report
 from ibkr_client import ibkr_client
@@ -108,6 +110,36 @@ async def _mr_shadow_loop():
         await asyncio.sleep(MR_POLL_INTERVAL_SECONDS)
 
 
+WATCHDOG_INTERVAL_SECONDS = 60
+
+
+async def _watchdog_loop():
+    # Checks the IBKR connection once a minute, reconnects if it is lost
+    # (the other loops don't, to avoid racing each other) and warns on the
+    # phone when it stays down during trading hours.
+    watch = watchdog.ConnectionWatch(settings.alert_disconnect_minutes, settings.alert_repeat_minutes)
+    while True:
+        try:
+            if not ibkr_client.ib.isConnected():
+                try:
+                    await asyncio.wait_for(ibkr_client.connect(), timeout=30)
+                except Exception as exc:
+                    logger.warning("Watchdog: IB Gateway still unreachable (%s)", exc)
+            for text in watch.update(datetime.now(timezone.utc), ibkr_client.ib.isConnected()):
+                logger.warning("Watchdog message: %s", text)
+                await notify.send(text)
+        except Exception:
+            logger.exception("Error in the connection watchdog")
+        await asyncio.sleep(WATCHDOG_INTERVAL_SECONDS)
+
+
+async def _startup_message():
+    await notify.send(
+        f"Bot gestartet (Stand {journal.STAND}). IBKR "
+        + ("verbunden." if ibkr_client.ib.isConnected() else "noch NICHT verbunden, ich melde mich, falls das so bleibt.")
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     try:
@@ -126,7 +158,11 @@ async def lifespan(app: FastAPI):
     doji_task = asyncio.create_task(_doji_monitor_loop())
     tf_task = asyncio.create_task(_tf_monitor_loop())
     mr_task = asyncio.create_task(_mr_shadow_loop())
+    watchdog_task = asyncio.create_task(_watchdog_loop())
+    startup_task = asyncio.create_task(_startup_message())
     yield
+    watchdog_task.cancel()
+    startup_task.cancel()
     mr_task.cancel()
     tf_task.cancel()
     flatten_task.cancel()
@@ -273,6 +309,16 @@ async def versions_csv(token: str = ""):
     if not os.path.exists(settings.versions_file):
         raise HTTPException(status_code=404, detail="No versions recorded yet")
     return FileResponse(settings.versions_file, media_type="text/csv", filename="versions.csv")
+
+
+@app.get("/notify/test")
+async def notify_test(token: str = ""):
+    """Sends a test message to the phone (Telegram)."""
+    _check_journal_token(token)
+    if not notify.enabled():
+        return {"sent": False, "reason": "TELEGRAM_BOT_TOKEN ist bei Hostinger nicht gesetzt"}
+    sent = await notify.send("Test: Die Handy-Warnung des Bots funktioniert.")
+    return {"sent": sent, "reason": "" if sent else "Telegram-Bot noch keine Nachricht von dir bekommen? Schreib ihm 'hallo' und versuch es nochmal."}
 
 
 @app.get("/tf/stats")

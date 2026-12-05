@@ -72,10 +72,19 @@ class IBKRClient:
         self._fx_cache: dict[str, tuple[float, float]] = {}
         # conId -> streaming ticker, for open Doji positions
         self._streams: dict = {}
+        # One connection attempt at a time: webhooks, /health and the
+        # watchdog may all try at once while the gateway is down.
+        self._connect_lock = asyncio.Lock()
 
     async def connect(self):
         if self.ib.isConnected():
             return
+        async with self._connect_lock:
+            if self.ib.isConnected():
+                return
+            await self._connect()
+
+    async def _connect(self):
         await self.ib.connectAsync(
             settings.ib_host, settings.ib_port, clientId=settings.ib_client_id
         )
