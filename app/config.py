@@ -131,11 +131,14 @@ class Settings(BaseSettings):
     # Risk by breadth: with at least DOJI_BREADTH_MIN_SIGNALS Doji alerts of
     # other symbols in the last DOJI_BREADTH_WINDOW_MINUTES the colour's risk
     # is multiplied by DOJI_BREADTH_HIGH_MULT, otherwise by DOJI_BREADTH_LOW_MULT.
-    # 5 live days, tested on days left out: +1412 instead of +907 USD.
+    # Off since 05.12. (both 1.0 = always the colour's risk): doubling on clusters
+    # cost -1217 USD on 20.11., -965 USD on 25.11. and -281 USD on the lost alerts of
+    # 04.12.; worst variant in the weekly review's leave-one-day-out test. The first
+    # 5 live days had suggested 2.0 / 0.5 (+1412 instead of +907 USD).
     doji_breadth_window_minutes: float = 10.0
     doji_breadth_min_signals: int = 6
-    doji_breadth_high_mult: float = 2.0
-    doji_breadth_low_mult: float = 0.5
+    doji_breadth_high_mult: float = 1.0
+    doji_breadth_low_mult: float = 1.0
     # Largest single Doji position (EUR), whatever the stop distance.
     doji_max_position_eur: float = 250000.0
     # US ETFs cannot be bought by EU retail accounts (no KID, IBKR error 201):

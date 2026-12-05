@@ -133,9 +133,10 @@ class DojiEntry(unittest.TestCase):
 
     def test_lone_doji_half_risk_limit_just_above_the_ask(self):
         fake = FakeIBKR(bid=99.98, ask=100.02, fill=100.02)
-        res = self.enter(fake, alert())
+        with mock.patch.object(settings, "doji_breadth_low_mult", 0.5):
+            res = self.enter(fake, alert())
         self.assertEqual(res["status"], "submitted")
-        self.assertEqual(res["risk_usd"], settings.doji_risk_orange_usd * settings.doji_breadth_low_mult)
+        self.assertEqual(res["risk_usd"], settings.doji_risk_orange_usd * 0.5)
         buy = [o for o in fake.orders if o[2] == "BUY"][0]
         self.assertEqual(buy[0], "LMT")
         self.assertAlmostEqual(buy[4], 100.12)                 # ask + 10 % of R
@@ -151,12 +152,23 @@ class DojiEntry(unittest.TestCase):
     def test_cluster_doubles_the_risk(self):
         for i, s in enumerate(["A1", "A2", "A3", "A4", "A5", "A6"]):
             handlers._breadth.add(1e12 + i, s)
-        with mock.patch.object(handlers.time, "time", return_value=1e12 + 10):
+        with mock.patch.object(handlers.time, "time", return_value=1e12 + 10), \
+                mock.patch.object(settings, "doji_breadth_high_mult", 2.0):
             res = self.enter(FakeIBKR(99.98, 100.02, 100.02), alert(symbol="ZZZ"))
-        self.assertEqual(res["risk_usd"], settings.doji_risk_orange_usd * settings.doji_breadth_high_mult)
+        self.assertEqual(res["risk_usd"], settings.doji_risk_orange_usd * 2.0)
         with open(SIGNALS) as fh:
             rows = list(csv.DictReader(fh))
         self.assertEqual(rows[-1]["breadth"], "6")
+
+    def test_default_risk_is_the_colour_risk_alone_or_in_a_cluster(self):
+        self.assertEqual((settings.doji_breadth_high_mult, settings.doji_breadth_low_mult), (1.0, 1.0))
+        lone = self.enter(FakeIBKR(99.98, 100.02, 100.02), alert(symbol="L1"))
+        for i, s in enumerate(["B1", "B2", "B3", "B4", "B5", "B6"]):
+            handlers._breadth.add(1e12 + i, s)
+        with mock.patch.object(handlers.time, "time", return_value=1e12 + 10):
+            cluster = self.enter(FakeIBKR(99.98, 100.02, 100.02), alert(symbol="C1"))
+        self.assertEqual(lone["risk_usd"], settings.doji_risk_orange_usd)
+        self.assertEqual(cluster["risk_usd"], settings.doji_risk_orange_usd)
 
     def test_etf_is_traded_as_cfd_and_prices_come_from_the_etf(self):
         fake = FakeIBKR(99.98, 100.02, 100.02, etf=True)
