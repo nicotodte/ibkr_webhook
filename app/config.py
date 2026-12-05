@@ -202,6 +202,9 @@ class Settings(BaseSettings):
     # New York time), repeat every alert_repeat_minutes while it stays down.
     alert_disconnect_minutes: float = 5.0
     alert_repeat_minutes: float = 60.0
+    # Also send "wieder verbunden" after a warning. Off: messages only when
+    # something is wrong.
+    alert_all_clear: bool = False
 
     # If true, alerts are validated/sized/checked but no order is sent to IBKR.
     dry_run: bool = False

@@ -29,8 +29,14 @@ class Window(unittest.TestCase):
 
 
 class Watch(unittest.TestCase):
-    def test_warns_after_five_minutes_then_hourly_then_all_clear(self):
+    def test_back_again_is_quiet_by_default(self):
         w = watchdog.ConnectionWatch(5, 60)
+        w.update(m(0), False)
+        self.assertEqual(len(w.update(m(5), False)), 1)
+        self.assertEqual(w.update(m(10), True), [])
+
+    def test_warns_after_five_minutes_then_hourly_then_all_clear(self):
+        w = watchdog.ConnectionWatch(5, 60, all_clear=True)
         self.assertEqual(w.update(m(0), False), [])
         self.assertEqual(w.update(m(4), False), [])
         (first,) = w.update(m(5), False)

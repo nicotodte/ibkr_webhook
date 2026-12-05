@@ -163,8 +163,8 @@ den Doji-Zahlen.
 **Handy-Warnung (Telegram):** Ein Wächter prüft jede Minute die Verbindung zu
 IBKR, verbindet selbst neu und schickt eine Telegram-Nachricht, wenn sie werktags
 zwischen 09:00 und 16:00 New Yorker Zeit länger als `ALERT_DISCONNECT_MINUTES`
-(5) weg ist, danach stündlich, und eine Entwarnung, wenn sie zurück ist. Beim
-Start meldet sich der Bot mit seinem Stand. Einschalten: bei @BotFather einen
+(5) weg ist, danach stündlich. Läuft alles, kommt nichts (Entwarnung nur mit
+`ALERT_ALL_CLEAR=true`). Einschalten: bei @BotFather einen
 Telegram-Bot anlegen, ihm eine Nachricht schicken, `TELEGRAM_BOT_TOKEN` setzen
 (`TELEGRAM_CHAT_ID` darf leer bleiben, der Bot nimmt den Chat, der ihm zuletzt
 geschrieben hat, und merkt ihn sich in `/data/telegram_chat.txt`). Test:

@@ -10,7 +10,8 @@ minute, into the messages to send:
   - a warning once the connection has been down for `alert_after_minutes`
     inside the watch window (weekdays, before and during US trading hours),
   - a reminder every `repeat_minutes` while it stays down,
-  - an all-clear when it comes back after a warning.
+  - an all-clear when it comes back after a warning, only if all_clear is on
+    (off by default: the user wants a message only when something is wrong).
 Outside the window nothing is sent (weekend restarts are normal), but the
 time it went down is kept, so Monday morning still warns at once.
 """
@@ -34,7 +35,8 @@ def _berlin(t: datetime) -> str:
 
 
 class ConnectionWatch:
-    def __init__(self, alert_after_minutes: float = 5.0, repeat_minutes: float = 60.0):
+    def __init__(self, alert_after_minutes: float = 5.0, repeat_minutes: float = 60.0, all_clear: bool = False):
+        self.all_clear = all_clear
         self.alert_after = alert_after_minutes * 60
         self.repeat = repeat_minutes * 60
         self.down_since: Optional[datetime] = None
@@ -43,7 +45,7 @@ class ConnectionWatch:
     def update(self, now: datetime, connected: bool) -> list:
         if connected:
             msgs = []
-            if self.last_alert is not None and self.down_since is not None:
+            if self.all_clear and self.last_alert is not None and self.down_since is not None:
                 msgs.append(
                     f"✅ IBKR wieder verbunden. Der Bot handelt wieder "
                     f"(war getrennt seit {_berlin(self.down_since)} Berliner Zeit)."

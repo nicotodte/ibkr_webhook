@@ -117,7 +117,9 @@ async def _watchdog_loop():
     # Checks the IBKR connection once a minute, reconnects if it is lost
     # (the other loops don't, to avoid racing each other) and warns on the
     # phone when it stays down during trading hours.
-    watch = watchdog.ConnectionWatch(settings.alert_disconnect_minutes, settings.alert_repeat_minutes)
+    watch = watchdog.ConnectionWatch(
+        settings.alert_disconnect_minutes, settings.alert_repeat_minutes, settings.alert_all_clear
+    )
     while True:
         try:
             if not ibkr_client.ib.isConnected():
@@ -131,13 +133,6 @@ async def _watchdog_loop():
         except Exception:
             logger.exception("Error in the connection watchdog")
         await asyncio.sleep(WATCHDOG_INTERVAL_SECONDS)
-
-
-async def _startup_message():
-    await notify.send(
-        f"Bot gestartet (Stand {journal.STAND}). IBKR "
-        + ("verbunden." if ibkr_client.ib.isConnected() else "noch NICHT verbunden, ich melde mich, falls das so bleibt.")
-    )
 
 
 @asynccontextmanager
@@ -159,10 +154,8 @@ async def lifespan(app: FastAPI):
     tf_task = asyncio.create_task(_tf_monitor_loop())
     mr_task = asyncio.create_task(_mr_shadow_loop())
     watchdog_task = asyncio.create_task(_watchdog_loop())
-    startup_task = asyncio.create_task(_startup_message())
     yield
     watchdog_task.cancel()
-    startup_task.cancel()
     mr_task.cancel()
     tf_task.cancel()
     flatten_task.cancel()
