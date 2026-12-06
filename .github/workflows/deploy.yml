@@ -51,8 +51,8 @@ jobs:
         env:
           NOW: ${{ github.event_name == 'workflow_dispatch' && inputs.now }}
           FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force }}
-          HEALTH: https://${{ vars.DOMAIN }}/health
-          POSITIONS: https://${{ vars.DOMAIN }}/positions?token=${{ secrets.JOURNAL_TOKEN }}
+          HEALTH: https://${{ vars.DOMAIN || secrets.DOMAIN }}/health
+          POSITIONS: https://${{ vars.DOMAIN || secrets.DOMAIN }}/positions?token=${{ secrets.JOURNAL_TOKEN }}
         run: |
           python3 - <<'PY'
           import datetime, json, os, sys, urllib.request, zoneinfo
@@ -102,7 +102,7 @@ jobs:
           virtual-machine: ${{ vars.HOSTINGER_VM_ID }}
           project-name: ${{ vars.HOSTINGER_PROJECT || 'ibkr_webhook' }}
           environment-variables: |
-            DOMAIN=${{ vars.DOMAIN }}
+            DOMAIN=${{ vars.DOMAIN || secrets.DOMAIN }}
             WEBHOOK_SECRET=${{ secrets.WEBHOOK_SECRET }}
             IB_USERID=${{ secrets.IB_USERID }}
             IB_PASSWORD=${{ secrets.IB_PASSWORD }}
@@ -116,7 +116,7 @@ jobs:
       - name: Check the server runs the new code
         if: steps.decide.outputs.go == 'true'
         env:
-          HEALTH: https://${{ vars.DOMAIN }}/health
+          HEALTH: https://${{ vars.DOMAIN || secrets.DOMAIN }}/health
           CODE: ${{ steps.decide.outputs.code }}
         run: |
           python3 - <<'PY'
