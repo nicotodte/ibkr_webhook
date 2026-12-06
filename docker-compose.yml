@@ -1,26 +1,12 @@
 name: ibkr-webhook
 
-# Values (secret, IBKR login, tokens) come from two files, the later one wins:
-#  1. /opt/ibkr_webhook_data/bot.env -- written by the bot at every start
-#     (persist_env.py), it survives deleting the project in Hostinger;
-#  2. .env -- what is entered in Hostinger's environment fields, if anything.
-# So the values only have to be entered once; after that the project can be
-# deleted and re-added without them.
-x-env-files: &env_files
-  env_file:
-    - path: /opt/ibkr_webhook_data/bot.env
-      required: false
-    - path: .env
-      required: false
-
 services:
   ib-gateway:
     image: ghcr.io/gnzsnz/ib-gateway:latest
     restart: unless-stopped
-    # TWS_USERID / TWS_PASSWORD come from bot.env (copied there from
-    # IB_USERID / IB_PASSWORD by the bot).
-    <<: *env_files
     environment:
+      TWS_USERID: ${IB_USERID}
+      TWS_PASSWORD: ${IB_PASSWORD}
       TRADING_MODE: ${TRADING_MODE:-paper}
       READ_ONLY_API: "no"
       TWOFA_TIMEOUT_ACTION: restart
@@ -58,7 +44,8 @@ services:
     # up new code without deleting the project (and re-entering the values).
     pull_policy: build
     restart: unless-stopped
-    <<: *env_files
+    env_file:
+      - .env
     environment:
       IB_HOST: ib-gateway
       IB_PORT: ${IB_PORT:-4004}
@@ -77,7 +64,7 @@ services:
       - ibkr_net
     labels:
       - traefik.enable=true
-      - traefik.http.routers.ibkr-webhook.rule=Host(`${DOMAIN:-srv1922478.hstgr.cloud}`)
+      - traefik.http.routers.ibkr-webhook.rule=Host(`${DOMAIN}`)
       - traefik.http.routers.ibkr-webhook.entrypoints=websecure
       - traefik.http.routers.ibkr-webhook.tls.certresolver=letsencrypt
       - traefik.http.services.ibkr-webhook.loadbalancer.server.port=8000

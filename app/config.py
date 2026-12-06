@@ -203,10 +203,6 @@ class Settings(BaseSettings):
     # persisted so it survives a webhook container restart.
     state_file: str = "/data/positions.json"
 
-    # The deployment values are kept here (persist_env.py), so the project can
-    # be re-added in Hostinger without typing them in again.
-    persist_env_file: str = "/data/bot.env"
-
     # Phone warnings via Telegram (notify.py, watchdog.py). Off unless
     # TELEGRAM_BOT_TOKEN is set; TELEGRAM_CHAT_ID may stay empty, the chat
     # that last wrote to the Telegram bot is used and kept in telegram_chat_file.

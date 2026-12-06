@@ -169,14 +169,6 @@ steht in eigenen Dateien: `/data/red_signals.csv`, `/data/red_trades.csv`
 (`https://DOMAIN/red/stats?token=…`, `/red/trades.csv`, `/red/signals.csv`), nicht in
 den Doji-Zahlen.
 
-**Werte nur einmal eintragen:** Der Bot schreibt bei jedem Start die Werte, mit
-denen er gestartet wurde (Secret, IBKR-Login, Tokens, alle Einstellungen), in
-`/data/bot.env` (auf dem Server `/opt/ibkr_webhook_data/bot.env`, nur für root
-lesbar, nie per HTTP abrufbar). `docker-compose.yml` lädt diese Datei in beide
-Container, danach `.env` mit den in Hostinger eingetragenen Werten, die gewinnen.
-Das Projekt lässt sich so löschen und neu hinzufügen, ohne etwas einzutragen.
-Die Domain hat in `docker-compose.yml` einen Standardwert.
-
 **Handy-Warnung (Telegram):** Ein Wächter prüft jede Minute die Verbindung zu
 IBKR, verbindet selbst neu und schickt eine Telegram-Nachricht, wenn sie werktags
 zwischen 09:00 und 16:00 New Yorker Zeit länger als `ALERT_DISCONNECT_MINUTES`
