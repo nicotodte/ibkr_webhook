@@ -1,0 +1,62 @@
+# Automatic deployment to the Hostinger VPS on every push to main, so the
+# project no longer has to be deleted and re-added by hand. The deployment
+# values come from GitHub (Settings > Secrets and variables > Actions), entered
+# once. Stays switched off until the variable HOSTINGER_VM_ID exists.
+# During US trading hours (09:20-16:05 New York, Mon-Fri) the job waits for the
+# close, so the bot is never restarted while it trades; "Run workflow" with
+# "now" ticked deploys at once.
+name: Deploy to Hostinger
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      now:
+        description: "Sofort bereitstellen, auch waehrend der US-Handelszeit"
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-hostinger
+  cancel-in-progress: true      # a newer push replaces a deployment still waiting
+
+jobs:
+  deploy:
+    if: vars.HOSTINGER_VM_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 400
+    steps:
+      - name: Wait for the US market close
+        if: github.event_name == 'push' || !inputs.now
+        run: |
+          python3 - <<'PY'
+          import datetime, time, zoneinfo
+          ny = zoneinfo.ZoneInfo("America/New_York")
+          while True:
+              n = datetime.datetime.now(ny)
+              if not (n.weekday() < 5 and datetime.time(9, 20) <= n.time() < datetime.time(16, 5)):
+                  break
+              print("US market open (New York " + n.strftime("%H:%M") + "), deploying after the close", flush=True)
+              time.sleep(300)
+          PY
+
+      - uses: actions/checkout@v5
+
+      - name: Deploy to Hostinger
+        uses: hostinger/deploy-action@v1
+        with:
+          api-key: ${{ secrets.HOSTINGER_API_KEY }}
+          virtual-machine: ${{ vars.HOSTINGER_VM_ID }}
+          project-name: ${{ vars.HOSTINGER_PROJECT || 'ibkr_webhook' }}
+          environment-variables: |
+            DOMAIN=${{ vars.DOMAIN }}
+            WEBHOOK_SECRET=${{ secrets.WEBHOOK_SECRET }}
+            IB_USERID=${{ secrets.IB_USERID }}
+            IB_PASSWORD=${{ secrets.IB_PASSWORD }}
+            JOURNAL_TOKEN=${{ secrets.JOURNAL_TOKEN }}
+            TELEGRAM_BOT_TOKEN=${{ secrets.TELEGRAM_BOT_TOKEN }}
+            TELEGRAM_CHAT_ID=${{ vars.TELEGRAM_CHAT_ID }}
+            MAIL_USER=${{ secrets.MAIL_USER }}
+            MAIL_PASSWORD=${{ secrets.MAIL_PASSWORD }}
+            MAIL_TO=${{ secrets.MAIL_TO }}
