@@ -105,15 +105,28 @@ def _user() -> str:
 
 
 def _password() -> str:
-    # spaces, line breaks or quotes around the value are typing slips in the panel
-    return settings.mail_password.strip().strip('"\'')
+    # spaces, line breaks or quotes around the value are typing slips in the panel;
+    # Google shows app passwords in groups of four ("abcd efgh ..."): no spaces
+    p = settings.mail_password.strip().strip('"\'')
+    return p.replace(" ", "") if _is_google() else p
+
+
+def _is_google() -> bool:
+    return _user().lower().endswith(("@gmail.com", "@googlemail.com"))
+
+
+def _host() -> str:
+    """Gmail addresses use Google's server without an extra MAIL_HOST setting."""
+    if _is_google() and settings.mail_host == "mail.gmx.net":
+        return "smtp.gmail.com"
+    return settings.mail_host
 
 
 def diagnose() -> dict:
     """What the bot received, without the secret itself: enough to spot a
     typo in the panel (wrong domain, cut-off or padded value)."""
     u, p = settings.mail_user, settings.mail_password
-    return {"user_domain": _user().split("@")[-1] if "@" in u else "(kein @)",
+    return {"user_domain": _user().split("@")[-1] if "@" in u else "(kein @)", "server": _host(),
             "password_length": len(_password()),
             "had_spaces_or_quotes": u != _user() or p != _password()}
 
@@ -126,7 +139,7 @@ def _send_mail_sync(subject: str, body: str) -> None:
     msg["Date"] = formatdate(localtime=True)
     msg.set_content(body)
     try:
-        with smtplib.SMTP(settings.mail_host, settings.mail_port, timeout=20) as smtp:
+        with smtplib.SMTP(_host(), settings.mail_port, timeout=20) as smtp:
             smtp.starttls()
             smtp.login(_user(), _password())
             smtp.send_message(msg)
@@ -134,7 +147,7 @@ def _send_mail_sync(subject: str, body: str) -> None:
         if isinstance(exc, smtplib.SMTPResponseException):
             raise                                   # GMX answered (e.g. wrong password): no retry
         # port 587 not reachable from the server: try the SSL port 465 once
-        with smtplib.SMTP_SSL(settings.mail_host, 465, timeout=20) as smtp:
+        with smtplib.SMTP_SSL(_host(), 465, timeout=20) as smtp:
             smtp.login(_user(), _password())
             smtp.send_message(msg)
 

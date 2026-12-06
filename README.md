@@ -196,7 +196,10 @@ Alarm darum ohne Handy-Benachrichtigung läuft:
 
 Mail einschalten: in GMX den POP3/IMAP-Zugriff erlauben, dann `MAIL_USER`
 (GMX-Adresse) und `MAIL_PASSWORD` setzen; `MAIL_TO` ist sonst dieselbe Adresse,
-Server `mail.gmx.net:587`. Test: `https://DOMAIN/notify/test_mail?token=…`.
+Server `mail.gmx.net:587`. Mit einer Gmail-Adresse nimmt der Bot automatisch
+`smtp.gmail.com`; als Passwort dann ein Google-**App-Passwort** (Google-Konto →
+Sicherheit → Bestätigung in zwei Schritten an → App-Passwörter), Leerzeichen darin
+sind egal. `MAIL_TO` kann trotzdem die GMX-Adresse sein. Test: `https://DOMAIN/notify/test_mail?token=…`.
 Mail-Adresse und Passwort stehen nicht in `versions.csv`.
 
 ## Architektur (2 Docker-Container + externer Traefik-Reverse-Proxy)

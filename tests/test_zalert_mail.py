@@ -109,5 +109,19 @@ class Routing(unittest.TestCase):
             self.assertFalse(run(alert_mail.send_mail("x", "y")))
 
 
+class Server(unittest.TestCase):
+    def test_gmail_gets_googles_server_and_app_password_without_spaces(self):
+        with mock.patch.object(settings, "mail_user", " me@gmail.com "), \
+                mock.patch.object(settings, "mail_password", "abcd efgh ijkl mnop"), \
+                mock.patch.object(settings, "mail_host", "mail.gmx.net"):
+            self.assertEqual(alert_mail._host(), "smtp.gmail.com")
+            self.assertEqual(alert_mail._password(), "abcdefghijklmnop")
+            self.assertEqual(alert_mail.diagnose()["password_length"], 16)
+
+    def test_gmx_unchanged(self):
+        with mock.patch.object(settings, "mail_user", "me@gmx.de"), mock.patch.object(settings, "mail_password", "pa ss"):
+            self.assertEqual((alert_mail._host(), alert_mail._password()), ("mail.gmx.net", "pa ss"))
+
+
 if __name__ == "__main__":
     unittest.main()
