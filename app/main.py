@@ -327,8 +327,9 @@ async def notify_test_mail(token: str = ""):
     sent = await alert_mail.send_mail("Test: Mails vom Bot funktionieren",
                                       "Diese Mail kommt vom Trading-Bot. EMA, HOLD und gruene Dojis kommen "
                                       "sofort, K=0 und TP als Sammel-Mail.")
-    return {"sent": sent, "reason": "" if sent else "Anmeldung bei GMX fehlgeschlagen: POP3/IMAP-Zugriff in GMX "
-                                                     "erlaubt? Mail-Adresse und Passwort richtig?"}
+    return {"sent": sent, "error": alert_mail.last_error,
+            "reason": "" if sent else "Versand fehlgeschlagen: POP3/IMAP-Zugriff in GMX erlaubt? Mail-Adresse "
+                                      "und Passwort richtig? Siehe 'error'."}
 
 
 @app.get("/tf/stats")

@@ -113,14 +113,22 @@ def _send_mail_sync(subject: str, body: str) -> None:
         smtp.send_message(msg)
 
 
+last_error = ""
+
+
 async def send_mail(subject: str, body: str) -> bool:
+    global last_error
     if not mail_enabled():
         return False
     try:
         await asyncio.to_thread(_send_mail_sync, subject, body)
+        last_error = ""
         return True
     except Exception as exc:
-        logger.warning("Mail failed: %s", exc)
+        # e.g. (535, b'Authentication credentials invalid') or a timeout; never
+        # contains the password
+        last_error = f"{type(exc).__name__}: {exc}"[:300]
+        logger.warning("Mail failed: %s", last_error)
         return False
 
 
