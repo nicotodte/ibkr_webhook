@@ -315,7 +315,8 @@ async def notify_test(token: str = ""):
     if not notify.enabled():
         return {"sent": False, "reason": "TELEGRAM_BOT_TOKEN ist bei Hostinger nicht gesetzt"}
     sent = await notify.send("Test: Die Handy-Warnung des Bots funktioniert.")
-    return {"sent": sent, "reason": "" if sent else "Telegram-Bot noch keine Nachricht von dir bekommen? Schreib ihm 'hallo' und versuch es nochmal."}
+    return {"sent": sent, "error": notify.last_error, "token_length": len(settings.telegram_bot_token.strip()),
+            "reason": "" if sent else "Telegram-Bot noch keine Nachricht von dir bekommen? Schreib ihm 'hallo' und versuch es nochmal."}
 
 
 @app.get("/positions")

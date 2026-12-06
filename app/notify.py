@@ -57,11 +57,19 @@ def _send_sync(text: str) -> bool:
     return bool(_call("sendMessage", {"chat_id": chat, "text": text}).get("ok"))
 
 
+last_error = ""
+
+
 async def send(text: str) -> bool:
+    global last_error
     if not enabled():
         return False
     try:
-        return await asyncio.to_thread(_send_sync, text)
+        ok = await asyncio.to_thread(_send_sync, text)
+        last_error = "" if ok else "Telegram: no chat or not ok"
+        return ok
     except Exception as exc:
-        logger.warning("Telegram message failed: %s", exc)
+        # e.g. "HTTP Error 401: Unauthorized" = wrong bot token; never contains the token
+        last_error = f"{type(exc).__name__}: {exc}"[:200]
+        logger.warning("Telegram message failed: %s", last_error)
         return False
