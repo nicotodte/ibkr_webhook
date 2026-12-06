@@ -23,6 +23,7 @@ from handlers import (
 import journal
 import mr_shadow
 import notify
+import alert_mail
 import watchdog
 import stand
 import tf_report
@@ -317,6 +318,19 @@ async def notify_test(token: str = ""):
     return {"sent": sent, "reason": "" if sent else "Telegram-Bot noch keine Nachricht von dir bekommen? Schreib ihm 'hallo' und versuch es nochmal."}
 
 
+@app.get("/notify/test_mail")
+async def notify_test_mail(token: str = ""):
+    """Sends a test mail and an example of the K=0/TP collection mail."""
+    _check_journal_token(token)
+    if not alert_mail.mail_enabled():
+        return {"sent": False, "reason": "MAIL_USER und MAIL_PASSWORD sind bei Hostinger nicht gesetzt"}
+    sent = await alert_mail.send_mail("Test: Mails vom Bot funktionieren",
+                                      "Diese Mail kommt vom Trading-Bot. EMA, HOLD und gruene Dojis kommen "
+                                      "sofort, K=0 und TP als Sammel-Mail.")
+    return {"sent": sent, "reason": "" if sent else "Anmeldung bei GMX fehlgeschlagen: POP3/IMAP-Zugriff in GMX "
+                                                     "erlaubt? Mail-Adresse und Passwort richtig?"}
+
+
 @app.get("/tf/stats")
 async def tf_stats(token: str = ""):
     """Win rate, P&L and R of the closed TF trades, per entry level and total."""
@@ -410,6 +424,7 @@ async def _run_doji(alert: BotAlert):
     try:
         result = await handle_doji(alert)
         logger.info("Doji %s finished: %s", alert.symbol, result)
+        await alert_mail.doji_result(alert.symbol, alert.tier or "", result)
     except Exception:
         logger.exception("Handling Doji alert failed: symbol=%s", alert.symbol)
 
@@ -428,6 +443,9 @@ async def webhook(request: Request):
             })
         except Exception:
             logger.exception("Could not write the ignored-alerts journal")
+        task = asyncio.create_task(alert_mail.handle_text(text))
+        _background.add(task)
+        task.add_done_callback(_background.discard)
         return {"status": "ignored", "reason": "not_json"}
     try:
         alert = BotAlert.model_validate_json(raw_body)

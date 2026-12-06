@@ -180,7 +180,24 @@ geschrieben hat, und merkt ihn sich in `/data/telegram_chat.txt`). Test:
 `https://DOMAIN/notify/test?token=…`.
 
 Der Listenalarm des Longterm-Skripts schickt auch seine Achtung/HOLD/K=0-
-Texte an den Webhook; alles, was nicht mit `{` beginnt, ignoriert der Bot.
+Texte an den Webhook. Der Bot kauft daraus nichts, verteilt sie aber
+(`alert_mail.py`), weil TradingView nur zwei Listenalarme erlaubt und der
+Alarm darum ohne Handy-Benachrichtigung läuft:
+
+- Texte mit `[Handy]` am Ende (die Auswahl des Skripts: EMA, HOLD, grüner Doji,
+  Achtung bei größeren Werten) gehen sofort per Telegram aufs Handy.
+- EMA, HOLD und grüner Doji kommen zusätzlich sofort per Mail
+  (`MAIL_IMMEDIATE`), nach einem grünen Doji auch, ob der Bot gekauft hat.
+- K=0 und TP (`MAIL_DIGEST`) werden `ALERT_DIGEST_SECONDS` (30) gesammelt und
+  als **eine** Mail geschickt, ETFs zuerst, dann nach Marktkapitalisierung und
+  Umsatz (aus dem Anhang `| Typ … MK … DV …` jeder Meldung), dazu ein kurzer
+  Telegram-Hinweis. Später eintreffende starten eine neue Mail, nichts geht
+  verloren.
+
+Mail einschalten: in GMX den POP3/IMAP-Zugriff erlauben, dann `MAIL_USER`
+(GMX-Adresse) und `MAIL_PASSWORD` setzen; `MAIL_TO` ist sonst dieselbe Adresse,
+Server `mail.gmx.net:587`. Test: `https://DOMAIN/notify/test_mail?token=…`.
+Mail-Adresse und Passwort stehen nicht in `versions.csv`.
 
 ## Architektur (2 Docker-Container + externer Traefik-Reverse-Proxy)
 

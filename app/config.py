@@ -217,6 +217,20 @@ class Settings(BaseSettings):
     # something is wrong.
     alert_all_clear: bool = False
 
+    # Signals for phone and mailbox from the Longterm script's text alerts
+    # (alert_mail.py): "[Handy]" texts go to Telegram at once; these kinds go out
+    # as a mail at once, these as one collected mail per burst. Mail is off until
+    # MAIL_USER and MAIL_PASSWORD are set (GMX: allow POP3/IMAP access, then
+    # SMTP mail.gmx.net:587). MAIL_TO defaults to MAIL_USER.
+    mail_host: str = "mail.gmx.net"
+    mail_port: int = 587
+    mail_user: str = ""
+    mail_password: str = ""
+    mail_to: str = ""
+    mail_immediate: str = "ema,hold,dojig"
+    mail_digest: str = "k0,tp"
+    alert_digest_seconds: float = 30.0
+
     # If true, alerts are validated/sized/checked but no order is sent to IBKR.
     dry_run: bool = False
 

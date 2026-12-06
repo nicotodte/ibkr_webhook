@@ -19,7 +19,7 @@ VERSION_FIELDS = [
     "first_seen_utc", "stand", "code_hash", "code_changed", "settings_changes", "settings_json",
 ]
 
-_SECRET_PARTS = ("secret", "token", "password")
+_SECRET_PARTS = ("secret", "token", "password", "mail_user", "mail_to")
 
 
 def snapshot(settings_dict: dict) -> dict:
