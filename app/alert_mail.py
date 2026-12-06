@@ -107,10 +107,18 @@ def _send_mail_sync(subject: str, body: str) -> None:
     msg["To"] = settings.mail_to or settings.mail_user
     msg["Date"] = formatdate(localtime=True)
     msg.set_content(body)
-    with smtplib.SMTP(settings.mail_host, settings.mail_port, timeout=20) as smtp:
-        smtp.starttls()
-        smtp.login(settings.mail_user, settings.mail_password)
-        smtp.send_message(msg)
+    try:
+        with smtplib.SMTP(settings.mail_host, settings.mail_port, timeout=20) as smtp:
+            smtp.starttls()
+            smtp.login(settings.mail_user, settings.mail_password)
+            smtp.send_message(msg)
+    except (OSError, smtplib.SMTPServerDisconnected) as exc:
+        if isinstance(exc, smtplib.SMTPResponseException):
+            raise                                   # GMX answered (e.g. wrong password): no retry
+        # port 587 not reachable from the server: try the SSL port 465 once
+        with smtplib.SMTP_SSL(settings.mail_host, 465, timeout=20) as smtp:
+            smtp.login(settings.mail_user, settings.mail_password)
+            smtp.send_message(msg)
 
 
 last_error = ""
