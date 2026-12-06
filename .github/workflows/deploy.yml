@@ -1,15 +1,21 @@
-# Automatic deployment to the Hostinger VPS on every push to main, so the
-# project no longer has to be deleted and re-added by hand. The deployment
-# values come from GitHub (Settings > Secrets and variables > Actions), entered
-# once. Stays switched off until the variable HOSTINGER_VM_ID exists.
-# During US trading hours (09:20-16:05 New York, Mon-Fri) the job waits for the
-# close, so the bot is never restarted while it trades; "Run workflow" with
-# "now" ticked deploys at once.
+# Automatic deployment to the Hostinger VPS, so the project no longer has to be
+# deleted and re-added by hand. The deployment values come from GitHub
+# (Settings > Secrets and variables > Actions), entered once. Stays switched off
+# until the variable HOSTINGER_VM_ID exists.
+#
+# When: on every push to main, but never during US trading hours (09:20-16:05
+# New York, Mon-Fri) - then the daily run after the close (21:20 UTC) deploys
+# it. Nothing is deployed when the server already runs this code (compared via
+# the code hash in /health). "Run workflow" with "now" ticked deploys at once.
+# Every deployment first runs all tests and afterwards checks that the server
+# really shows the new code.
 name: Deploy to Hostinger
 
 on:
   push:
     branches: [ main ]
+  schedule:
+    - cron: "20 21 * * 1-5"     # 16:20 New York in winter, 17:20 in summer
   workflow_dispatch:
     inputs:
       now:
@@ -19,31 +25,59 @@ on:
 
 concurrency:
   group: deploy-hostinger
-  cancel-in-progress: true      # a newer push replaces a deployment still waiting
+  cancel-in-progress: true
 
 jobs:
   deploy:
     if: vars.HOSTINGER_VM_ID != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 400
+    timeout-minutes: 30
     steps:
-      - name: Wait for the US market close
-        if: github.event_name == 'push' || !inputs.now
-        run: |
-          python3 - <<'PY'
-          import datetime, time, zoneinfo
-          ny = zoneinfo.ZoneInfo("America/New_York")
-          while True:
-              n = datetime.datetime.now(ny)
-              if not (n.weekday() < 5 and datetime.time(9, 20) <= n.time() < datetime.time(16, 5)):
-                  break
-              print("US market open (New York " + n.strftime("%H:%M") + "), deploying after the close", flush=True)
-              time.sleep(300)
-          PY
-
       - uses: actions/checkout@v5
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Decide whether to deploy
+        id: decide
+        env:
+          NOW: ${{ github.event_name == 'workflow_dispatch' && inputs.now }}
+          HEALTH: https://${{ vars.DOMAIN }}/health
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os, sys, urllib.request, zoneinfo
+          sys.path.insert(0, "app")
+          import stand
+          code = stand.code_hash("app")
+          n = datetime.datetime.now(zoneinfo.ZoneInfo("America/New_York"))
+          market = n.weekday() < 5 and datetime.time(9, 20) <= n.time() < datetime.time(16, 5)
+          try:
+              live = json.load(urllib.request.urlopen(os.environ["HEALTH"], timeout=20)).get("code", "")
+          except Exception as exc:
+              live = ""
+              print("health not reachable:", exc)
+          go = True
+          if os.environ.get("NOW") == "true":
+              print("manual run with 'now': deploying")
+          elif market:
+              go = False
+              print(f"US market open (New York {n:%H:%M}): deploying after the close")
+          elif live == code:
+              go = False
+              print(f"server already runs code {code}: nothing to deploy")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write(f"go={'true' if go else 'false'}\ncode={code}\n")
+          PY
+
+      - name: Run all tests
+        if: steps.decide.outputs.go == 'true'
+        run: |
+          pip install -q -r app/requirements.txt
+          python -m unittest discover -s tests
+
       - name: Deploy to Hostinger
+        if: steps.decide.outputs.go == 'true'
         uses: hostinger/deploy-action@v1
         with:
           api-key: ${{ secrets.HOSTINGER_API_KEY }}
@@ -60,3 +94,26 @@ jobs:
             MAIL_USER=${{ secrets.MAIL_USER }}
             MAIL_PASSWORD=${{ secrets.MAIL_PASSWORD }}
             MAIL_TO=${{ secrets.MAIL_TO }}
+
+      - name: Check the server runs the new code
+        if: steps.decide.outputs.go == 'true'
+        env:
+          HEALTH: https://${{ vars.DOMAIN }}/health
+          CODE: ${{ steps.decide.outputs.code }}
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.request
+          for _ in range(40):                       # up to ~10 minutes
+              try:
+                  h = json.load(urllib.request.urlopen(os.environ["HEALTH"], timeout=20))
+                  print(h)
+                  if h.get("code") == os.environ["CODE"]:
+                      print("server runs the new code" + ("" if h.get("ib_connected") else " (IBKR still connecting)"))
+                      raise SystemExit(0)
+              except SystemExit:
+                  raise
+              except Exception as exc:
+                  print("waiting for the server:", exc)
+              time.sleep(15)
+          raise SystemExit("server does not show the new code after 10 minutes")
+          PY
