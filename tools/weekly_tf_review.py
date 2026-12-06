@@ -189,6 +189,7 @@ def build_signals(signal_rows: list, ladder_rows: list, trade_rows: list, bars_f
         et = datetime.fromtimestamp(ts, NY)
         out.append({
             "time": r["time_utc"], "symbol": r["symbol"], "level": r.get("level") or "?",
+            "chart": chart_of(r.get("info", "")),
             "entry": entry, "stop": stop, "status": r.get("status", ""), "reason": r.get("reason", ""),
             "spread_pct": float_or_none(r.get("spread_pct")),
             "minute": et.hour * 60 + et.minute,
@@ -202,6 +203,13 @@ def build_signals(signal_rows: list, ladder_rows: list, trade_rows: list, bars_f
             "ladder_before": sum(1 for e in ladder.get(key, []) if e["ts"] < ts),
         })
     return out
+
+
+def chart_of(info: str) -> str:
+    """Chart timeframe the signal came from ("Chart 15" in the alert's info) as "15 min"."""
+    import re
+    m = re.search(r"Chart (\w+)", info or "")
+    return f"{m.group(1)} min" if m and m.group(1).isdigit() else (m.group(1) if m else "?")
 
 
 def summarize(sigs: list) -> dict:
@@ -314,6 +322,10 @@ def build_report(sigs: list, trade_rows: list, since: str, until: str, versions:
     for lvl in sorted({s["level"] for s in sigs}):
         rows.append(sum_row(f"Level {lvl}", summarize([s for s in sigs if s["level"] == lvl])))
     w.append(table(SUM_HEAD, rows))
+
+    w.append("Nach Zeiteinheit des Charts (15 / 30 / 65 min):\n")
+    w.append(table(SUM_HEAD, [sum_row(c, summarize([s for s in sigs if s["chart"] == c]))
+                              for c in sorted({s["chart"] for s in sigs})]))
 
     # 4. trading hours
     w.append("## 4. Handelszeiten: wann zahlt es sich aus?\n")

@@ -135,6 +135,10 @@ class Analysis(unittest.TestCase):
         self.assertIn("## 8.", text)
         self.assertIn("Bei 1 von 1 Einstiegs-Signalen", text)
 
+    def test_chart_timeframe_from_info(self):
+        self.assertEqual(w.chart_of("TF 0.9 R: 1 SL: 99 | Chart 65"), "65 min")
+        self.assertEqual(w.chart_of(""), "?")
+
     def test_summary_numbers(self):
         s = w.summarize([{"r": 2.0, "entry": 100, "stop": 99}, {"r": -1.0, "entry": 50, "stop": 49.5},
                          {"r": None, "entry": 1, "stop": 0.5}])
