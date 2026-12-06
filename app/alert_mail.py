@@ -100,24 +100,42 @@ def mail_enabled() -> bool:
     return bool(settings.mail_user and settings.mail_password)
 
 
+def _user() -> str:
+    return settings.mail_user.strip().strip('"\'')
+
+
+def _password() -> str:
+    # spaces, line breaks or quotes around the value are typing slips in the panel
+    return settings.mail_password.strip().strip('"\'')
+
+
+def diagnose() -> dict:
+    """What the bot received, without the secret itself: enough to spot a
+    typo in the panel (wrong domain, cut-off or padded value)."""
+    u, p = settings.mail_user, settings.mail_password
+    return {"user_domain": _user().split("@")[-1] if "@" in u else "(kein @)",
+            "password_length": len(_password()),
+            "had_spaces_or_quotes": u != _user() or p != _password()}
+
+
 def _send_mail_sync(subject: str, body: str) -> None:
     msg = EmailMessage()
     msg["Subject"] = subject
-    msg["From"] = settings.mail_user
-    msg["To"] = settings.mail_to or settings.mail_user
+    msg["From"] = _user()
+    msg["To"] = settings.mail_to.strip() or _user()
     msg["Date"] = formatdate(localtime=True)
     msg.set_content(body)
     try:
         with smtplib.SMTP(settings.mail_host, settings.mail_port, timeout=20) as smtp:
             smtp.starttls()
-            smtp.login(settings.mail_user, settings.mail_password)
+            smtp.login(_user(), _password())
             smtp.send_message(msg)
     except (OSError, smtplib.SMTPServerDisconnected) as exc:
         if isinstance(exc, smtplib.SMTPResponseException):
             raise                                   # GMX answered (e.g. wrong password): no retry
         # port 587 not reachable from the server: try the SSL port 465 once
         with smtplib.SMTP_SSL(settings.mail_host, 465, timeout=20) as smtp:
-            smtp.login(settings.mail_user, settings.mail_password)
+            smtp.login(_user(), _password())
             smtp.send_message(msg)
 
 
