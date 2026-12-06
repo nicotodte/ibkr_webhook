@@ -40,9 +40,6 @@ services:
 
   webhook:
     build: ./app
-    # Build the image on every deploy, so "Bereitstellen" in Hostinger picks
-    # up new code without deleting the project (and re-entering the values).
-    pull_policy: build
     restart: unless-stopped
     env_file:
       - .env
