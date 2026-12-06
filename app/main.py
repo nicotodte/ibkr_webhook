@@ -111,6 +111,8 @@ async def _mr_shadow_loop():
 
 
 WATCHDOG_INTERVAL_SECONDS = 60
+# Hash of the program files (as in versions.csv): shows on /health which code runs.
+CODE_HASH = stand.code_hash(os.path.dirname(os.path.abspath(__file__)))
 
 
 async def _watchdog_loop():
@@ -182,7 +184,8 @@ async def health():
             await ibkr_client.connect()
         except Exception:
             logger.warning("Health check: IB Gateway still unreachable", exc_info=True)
-    return {"status": "ok", "ib_connected": ibkr_client.ib.isConnected(), "stand": journal.STAND}
+    return {"status": "ok", "ib_connected": ibkr_client.ib.isConnected(), "stand": journal.STAND,
+            "code": CODE_HASH}
 
 
 def journal_token() -> str:
