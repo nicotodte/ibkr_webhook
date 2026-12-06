@@ -318,6 +318,15 @@ async def notify_test(token: str = ""):
     return {"sent": sent, "reason": "" if sent else "Telegram-Bot noch keine Nachricht von dir bekommen? Schreib ihm 'hallo' und versuch es nochmal."}
 
 
+@app.get("/positions")
+async def open_positions(token: str = ""):
+    """The bot's open trades (Doji, red candle, TF) - checked by the deploy
+    workflow before a 'deploy now' during trading hours."""
+    _check_journal_token(token)
+    trades = await position_store.all_open()
+    return {"open": [{"symbol": t.symbol, "strategy": t.strategy, "tier": t.tier} for t in trades]}
+
+
 @app.get("/notify/test_mail")
 async def notify_test_mail(token: str = ""):
     """Sends a test mail and an example of the K=0/TP collection mail."""

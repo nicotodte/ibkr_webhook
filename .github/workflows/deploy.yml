@@ -6,7 +6,10 @@
 # When: on every push to main, but never during US trading hours (09:20-16:05
 # New York, Mon-Fri) - then the daily run after the close (21:20 UTC) deploys
 # it. Nothing is deployed when the server already runs this code (compared via
-# the code hash in /health). "Run workflow" with "now" ticked deploys at once.
+# the code hash in /health).
+# "Deploy now" (manual run, "now" ticked, or Claude via `gh workflow run
+# deploy.yml -f now=true`): deploys at once if the bot has no open trade; with
+# an open trade it stops with a warning listing them, unless "force" is ticked.
 # Every deployment first runs all tests and afterwards checks that the server
 # really shows the new code.
 name: Deploy to Hostinger
@@ -19,7 +22,11 @@ on:
   workflow_dispatch:
     inputs:
       now:
-        description: "Sofort bereitstellen, auch waehrend der US-Handelszeit"
+        description: "Jetzt bereitstellen (stoppt mit Warnung, wenn ein Trade offen ist)"
+        type: boolean
+        default: false
+      force:
+        description: "Auch wenn ein Trade offen ist"
         type: boolean
         default: false
 
@@ -43,7 +50,9 @@ jobs:
         id: decide
         env:
           NOW: ${{ github.event_name == 'workflow_dispatch' && inputs.now }}
+          FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force }}
           HEALTH: https://${{ vars.DOMAIN }}/health
+          POSITIONS: https://${{ vars.DOMAIN }}/positions?token=${{ secrets.JOURNAL_TOKEN }}
         run: |
           python3 - <<'PY'
           import datetime, json, os, sys, urllib.request, zoneinfo
@@ -59,7 +68,16 @@ jobs:
               print("health not reachable:", exc)
           go = True
           if os.environ.get("NOW") == "true":
-              print("manual run with 'now': deploying")
+              try:
+                  open_trades = json.load(urllib.request.urlopen(os.environ["POSITIONS"], timeout=20)).get("open", [])
+              except Exception as exc:
+                  open_trades = []
+                  print("open trades unknown (older bot without /positions):", exc)
+              if open_trades and os.environ.get("FORCE") != "true":
+                  names = ", ".join(f"{t['symbol']} ({t['strategy']})" for t in open_trades)
+                  raise SystemExit(f"NICHT bereitgestellt: {len(open_trades)} Trade(s) offen: {names}. "
+                                   "Nochmal mit 'Auch wenn ein Trade offen ist' starten, oder nach Boersenschluss.")
+              print("deploy now:", "no open trade" if not open_trades else f"{len(open_trades)} open trade(s), forced")
           elif market:
               go = False
               print(f"US market open (New York {n:%H:%M}): deploying after the close")
