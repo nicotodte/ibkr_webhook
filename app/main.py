@@ -23,6 +23,7 @@ from handlers import (
 import journal
 import mr_shadow
 import notify
+import persist_env
 import watchdog
 import stand
 import tf_report
@@ -139,6 +140,11 @@ async def _watchdog_loop():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    try:
+        if persist_env.save(settings.persist_env_file, type(settings).model_fields, dict(os.environ)):
+            logger.info("Saved the deployment values to %s", settings.persist_env_file)
+    except Exception:
+        logger.exception("Could not save the deployment values")
     try:
         journal.set_stand(stand.register(
             settings.versions_file, os.path.dirname(os.path.abspath(__file__)), settings.model_dump()
