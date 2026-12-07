@@ -319,6 +319,18 @@ async def notify_test(token: str = ""):
             "reason": "" if sent else "Telegram-Bot noch keine Nachricht von dir bekommen? Schreib ihm 'hallo' und versuch es nochmal."}
 
 
+@app.post("/notify/report")
+async def notify_report(request: Request, token: str = ""):
+    """Mails a report (JSON {"subject", "body"}) to the user and sends a short
+    Telegram note - used by the monthly signal review running on the Mac."""
+    _check_journal_token(token)
+    data = await request.json()
+    subject, body = str(data.get("subject", "Bericht"))[:200], str(data.get("body", ""))[:100000]
+    mailed = await alert_mail.send_mail(subject, body)
+    await notify.send(subject + (" - Mail pruefen" if mailed else "\n\n" + body[:3500]))
+    return {"mailed": mailed, "error": alert_mail.last_error}
+
+
 @app.get("/other_alerts.csv")
 async def other_alerts_csv(token: str = ""):
     """The Longterm script's text alerts (Achtung, HOLD, K=0, TP, EMA, ROT-GRUEN,
