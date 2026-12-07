@@ -100,6 +100,8 @@ class K0Test(unittest.TestCase):
         settings.k0_signals_file = os.path.join(d, "k0_signals.csv")
         settings.k0_account_eur = 100000.0
         settings.k0_pct = "M:3,3M:4,6M:5"
+        self._map = settings.k0_ucits_map
+        settings.k0_ucits_map = ""
         settings.dry_run = False
         self.fake = FakeIBKR()
         self.p = mock.patch.multiple(ibkr_client, **{n: getattr(self.fake, n) for n in (
@@ -110,6 +112,13 @@ class K0Test(unittest.TestCase):
 
     def tearDown(self):
         self.p.stop()
+        settings.k0_ucits_map = self._map
+
+    def test_default_twins(self):
+        self.assertEqual(self._map.count("SMH=VVSM@EUR"), 1)
+        settings.k0_ucits_map = self._map
+        self.assertEqual(k0._ucits("QQQ"), ("SXRV", "EUR"))
+        self.assertIsNone(k0._ucits("SOXL"))
 
     def test_buy_size_per_timeframe(self):
         r = run(k0.handle_k0(alert("k0", tf="M")))
