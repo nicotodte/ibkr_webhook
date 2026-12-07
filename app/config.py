@@ -212,6 +212,11 @@ class Settings(BaseSettings):
     k0_max_ask_above_pct: float = 5.0
     # A buy/sell order that has not filled after this many days is cancelled.
     k0_pending_days: int = 5
+    # US ETFs can't be bought as shares from an EU account (no KID) and a CFD
+    # costs financing every night, so the test buys a UCITS twin instead:
+    # "SMH=VVSM@EUR,QQQM=EQQQ@EUR" (US symbol = IBKR symbol @ currency). Not
+    # listed -> no buy (journal: us_etf_no_ucits).
+    k0_ucits_map: str = ""
     k0_positions_file: str = "/data/k0_positions.json"
     k0_trades_file: str = "/data/k0_trades.csv"
     k0_signals_file: str = "/data/k0_signals.csv"

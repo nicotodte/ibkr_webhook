@@ -128,9 +128,25 @@ class K0Test(unittest.TestCase):
         self.assertEqual(run(k0.handle_k0(alert("k0", tf="W")))["status"], "ignored")
         self.assertEqual(len(self.fake.orders), 1)
 
-    def test_us_etf_as_cfd_and_eur_listing(self):
-        run(k0.handle_k0(alert("k0", sym="SMH", info="fund|USD|NASDAQ")))
-        self.assertEqual(self.fake.orders[-1][1], "CFD")
+    def test_us_etf_never_cfd_only_ucits_twin(self):
+        r = run(k0.handle_k0(alert("k0", sym="SMH", info="fund|USD|NASDAQ")))
+        self.assertTrue(r["reason"].startswith("us_etf_no_ucits"))
+        self.assertEqual(self.fake.orders, [])
+        settings.k0_ucits_map = "SMH=VVSM@EUR"
+        try:
+            r = run(k0.handle_k0(alert("k0", sym="SMH", info="fund|USD|NASDAQ", price=420.0)))
+        finally:
+            settings.k0_ucits_map = ""
+        self.assertEqual(r["status"], "submitted")
+        self.assertEqual(self.fake.orders[-1][1:3], ("STK", "EUR"))
+        p = k0.positions()[0]
+        self.assertEqual((p["symbol"], p["signal_symbol"]), ("VVSM", "SMH"))
+        # the TP comes for SMH and sells the twin
+        r = run(k0.handle_k0_tp(alert("k0_tp", sym="SMH", info="fund|USD|NASDAQ", price=450.0)))
+        self.assertEqual(r["status"], "closed")
+        self.assertEqual(self.fake.orders[-1][:3], ("SELL", "STK", "EUR"))
+
+    def test_eur_listing(self):
         run(k0.handle_k0(alert("k0", sym="EXH9", info="fund|EUR|GETTEX")))
         self.assertEqual(self.fake.orders[-1][1:3], ("STK", "EUR"))
         self.assertEqual(self.fake.orders[-1][3], int(3000 / 100.3))

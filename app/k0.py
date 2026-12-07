@@ -110,15 +110,26 @@ def parse_info(info: str):
 
 # ── contracts and quotes ────────────────────────────────────────────────
 
+def _ucits(symbol: str):
+    """US ETF -> (symbol, currency) of its UCITS twin from k0_ucits_map, else None."""
+    for part in settings.k0_ucits_map.split(","):
+        us, _, rest = part.partition("=")
+        if us.strip().upper() == symbol.upper() and rest:
+            sym, _, cur = rest.partition("@")
+            return sym.strip().upper(), (cur.strip().upper() or "EUR")
+    return None
+
+
 async def _contracts(symbol: str, typ: str, currency: str, sec_type: str = ""):
-    """(trade contract, data contract, sec_type). US ETFs as CFD like the Doji
-    (no KID for an EU account), everything else as the stock/ETF itself."""
-    stock = await ibkr_client.qualify_stock(symbol, settings.default_exchange, currency)
-    if sec_type == "CFD":
+    """(trade contract, data contract, sec_type). Always real shares: a CFD costs
+    financing interest every night, which eats a position held for years (user,
+    07.12.2026). A US ETF (no KID for an EU account) is bought as its UCITS twin
+    from k0_ucits_map, or not at all."""
+    if sec_type == "CFD":   # only for positions bought before this rule
+        stock = await ibkr_client.qualify_stock(symbol, settings.default_exchange, currency)
         return await ibkr_client.qualify_cfd(symbol, currency), stock, "CFD"
-    if sec_type == "STK":
-        return stock, stock, "STK"
-    if currency == "USD" and settings.doji_etf_as_cfd:
+    stock = await ibkr_client.qualify_stock(symbol, settings.default_exchange, currency)
+    if currency == "USD" and not sec_type:
         is_etf = typ == "fund"
         if not is_etf:
             try:
@@ -126,8 +137,12 @@ async def _contracts(symbol: str, typ: str, currency: str, sec_type: str = ""):
             except Exception:
                 is_etf = False
         if is_etf:
-            return await ibkr_client.qualify_cfd(symbol, currency), stock, "CFD"
+            raise UsEtf(symbol)
     return stock, stock, "STK"
+
+
+class UsEtf(Exception):
+    pass
 
 
 async def _quote(contract):
@@ -173,12 +188,25 @@ async def _buy(alert: BotAlert) -> dict:
         data = _load()
         if key(alert.symbol, tf) in data:
             return {"status": "ignored", "reason": "already_held"}
+        trade_sym, check_price = alert.symbol, True
         try:
-            contract, data_contract, sec_type = await _contracts(alert.symbol, typ, cur)
+            try:
+                contract, data_contract, sec_type = await _contracts(alert.symbol, typ, cur)
+            except UsEtf:
+                twin = _ucits(alert.symbol)
+                if not twin:
+                    return {"status": "rejected", "reason": "us_etf_no_ucits (CFD would cost interest)", "currency": cur}
+                trade_sym, cur = twin
+                contract, data_contract, sec_type = await _contracts(trade_sym, "fund", cur, "STK")
+                check_price = False   # the twin has its own price
         except Exception as exc:
             return {"status": "rejected", "reason": "no_contract", "currency": cur, "detail": str(exc)[:200]}
         bid, ask = await _quote(data_contract)
-        if ask:
+        if ask and not check_price:
+            limit = round(ask * 1.003, 2)
+        elif not ask and not check_price:
+            return {"status": "rejected", "reason": "ucits_twin_no_quote", "sec_type": sec_type, "currency": cur}
+        elif ask:
             mid = (bid + ask) / 2
             if abs(mid / alert.entry - 1) > 0.10:
                 return {"status": "rejected", "reason": "price_mismatch", "bid": bid, "ask": ask,
@@ -212,7 +240,7 @@ async def _buy(alert: BotAlert) -> dict:
             filled = await ibkr_client.wait_for_fill(trade, timeout=15)
         except Exception:
             filled = 0
-        pos = {"symbol": alert.symbol, "tf": tf, "sec_type": sec_type, "currency": cur, "typ": typ,
+        pos = {"symbol": trade_sym, "signal_symbol": alert.symbol, "tf": tf, "sec_type": sec_type, "currency": cur, "typ": typ,
                "qty": float(filled or 0), "ordered": qty, "entry_alert": alert.entry,
                "entry_fill": float(trade.orderStatus.avgFillPrice or 0) or None, "fx_open": fx,
                "amount_eur": amount_eur, "opened_utc": journal.now_utc(), "order_id": trade.order.orderId,
