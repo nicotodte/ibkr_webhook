@@ -216,7 +216,12 @@ class Settings(BaseSettings):
     # costs financing every night, so the test buys a UCITS twin instead:
     # "SMH=VVSM@EUR,QQQM=EQQQ@EUR" (US symbol = IBKR symbol @ currency). Not
     # listed -> no buy (journal: us_etf_no_ucits).
-    k0_ucits_map: str = ""
+    # Checked 07.12.2026 on Xetra (name + price via Yahoo). Same index where one
+    # exists, else the closest sector fund (SOXX/PSI, RSPT, SPMO, PICK, ITA,
+    # HACK/CIBR, NASA, RFG/RFV, JEPI = global). No twin: ARKG, SLV, PALL, USO,
+    # NLR, EIDO, EWT, EWY, XLC, MAGS, DTCR, WGMI, BDRY, BWET, IUSB, UAE, IGV;
+    # SOXL (3x leveraged) on purpose not held long.
+    k0_ucits_map: str = "SMH=VVSM@EUR,PSI=VVSM@EUR,SOXX=SEC0@EUR,QQQ=SXRV@EUR,QQQM=SXRV@EUR,SPY=SXR8@EUR,VONE=SXR8@EUR,DIA=EXI3@EUR,XLK=QDVE@EUR,RSPT=QDVE@EUR,MTUM=QDVA@EUR,SPMO=QDVA@EUR,ARKK=ARXK@EUR,IBB=2B70@EUR,IBIT=IB1T@EUR,ETHA=ETHA@EUR,GLD=4GLD@EUR,URNM=URNU@EUR,COPX=4COP@EUR,GDXJ=G2XJ@EUR,PICK=WMIN@EUR,EEM=IQQE@EUR,INDA=QDV5@EUR,VPL=VGEJ@EUR,ITA=DFEN@EUR,TAN=S0LR@EUR,HACK=USPY@EUR,CIBR=USPY@EUR,JEPI=JEGA@EUR,BATT=BATE@EUR,NASA=JEDI@EUR,RFG=SPY4@EUR,RFV=SPY4@EUR"
     k0_positions_file: str = "/data/k0_positions.json"
     k0_trades_file: str = "/data/k0_trades.csv"
     k0_signals_file: str = "/data/k0_signals.csv"
