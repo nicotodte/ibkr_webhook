@@ -42,23 +42,27 @@ def big_number(text: str) -> Optional[float]:
     return float(m.group(1)) * {"T": 1e12, "B": 1e9, "M": 1e6}[m.group(2)]
 
 
+# Kind = the word(s) right after "SYMBOL  ". Only the head counts: the Doji
+# details contain "  EMA 1m fallend", which once sent every orange Doji by mail.
+_KINDS = (
+    ("EMA ", "ema"),
+    ("HOLD  ", "hold"),
+    ("K=0  ", "k0"),
+    ("TP  K=100", "tp"),
+    ("ACHTUNG  ", "ach"),
+    ("DOJI GRUEN", "dojig"),
+    ("DOJI GELB", "doji"),
+    ("DOJI ORANGE", "doji"),
+    ("ABVERKAUF-UMKEHR 1m", "flush"),
+)
+
+
 def category(text: str) -> str:
-    if "  EMA " in text:
-        return "ema"
-    if "  HOLD  " in text:
-        return "hold"
-    if "  K=0  " in text:
-        return "k0"
-    if "  TP  K=100" in text:
-        return "tp"
-    if "  ACHTUNG  " in text:
-        return "ach"
-    if "DOJI GRUEN" in text:
-        return "dojig"
-    if "DOJI GELB" in text or "DOJI ORANGE" in text:
-        return "doji"
-    if "  ABVERKAUF-UMKEHR 1m" in text:
-        return "flush"
+    parts = text.strip().split("  ", 1)
+    rest = parts[1].lstrip() if len(parts) == 2 else ""
+    for prefix, kind in _KINDS:
+        if rest.startswith(prefix):
+            return kind
     return "other"
 
 

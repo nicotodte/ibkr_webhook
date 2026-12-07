@@ -40,6 +40,21 @@ class Parse(unittest.TestCase):
         self.assertEqual(alert_mail.category(TP_SMALL), "tp")
         self.assertEqual(alert_mail.category("BTCUSD  ABVERKAUF-UMKEHR 1m @ 43305  SL: 42032  (Fall -5.85 % in 15 Min)"), "flush")
 
+    def test_doji_details_do_not_change_the_kind(self):
+        # real text 07.12.: "  EMA 1m fallend" in the details made orange Dojis "ema" (mailed)
+        crwd = ("CRWD  DOJI ORANGE  ohne Level @ 212.76  R: 2.46  ||  Level Ohne Level  Tief 210.40  |  "
+                "Supertrend 15m ab seit 30 | 1h ab | 1m ab  |  EMA 1m fallend | 15m fallend |  HOLD  K=0  ")
+        self.assertEqual(alert_mail.category(crwd), "doji")
+        self.assertEqual(alert_mail.category("FTNT  DOJI GELB  D 0.618 @ 167.34  ||  EMA 1m fallend"), "doji")
+        self.assertEqual(alert_mail.category("X  DOJI GRUEN  M 0.618 @ 2  ||  EMA 1m fallend"), "dojig")
+        self.assertEqual(alert_mail.category("X  HOLD  M 0.618 @ 2"), "hold")
+        self.assertEqual(alert_mail.category("X  K=0  W @ 2"), "k0")
+        self.assertEqual(alert_mail.category("just text"), "other")
+
+    def test_capitulation_with_doji_is_flush(self):
+        t = "BTCUSD  ABVERKAUF-UMKEHR 1m (Tief bestaetigt) + DOJI ORANGE @ 43305  SL: 42032"
+        self.assertEqual(alert_mail.category(t), "flush")
+
     def test_doji_details_are_cut(self):
         p = alert_mail.parse("BX  DOJI GRUEN  M 0.618 @ 121.36  R: 0.24  ||  Level M 0.618 ...  | Typ Aktie MK 150B DV 900M  [Handy]")
         self.assertEqual(p["text"], "BX  DOJI GRUEN  M 0.618 @ 121.36  R: 0.24")
