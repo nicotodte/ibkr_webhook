@@ -38,6 +38,8 @@ class Parse(unittest.TestCase):
         self.assertEqual(alert_mail.category("X  DOJI GRUEN  W 0.618 @ 2  R: 1"), "dojig")
         self.assertEqual(alert_mail.category("X  DOJI ORANGE  ohne Level @ 2"), "doji")
         self.assertEqual(alert_mail.category(TP_SMALL), "tp")
+        self.assertEqual(alert_mail.category("BTCUSD  ROT-GRUEN 1m @ 43570  SL: 43235  (rote Kerze -1.2 %)"), "rg")
+        self.assertEqual(alert_mail.category("BTCUSD  ABVERKAUF-UMKEHR 1m @ 43305  SL: 42032  (Fall -5.85 % in 15 Min)"), "flush")
 
     def test_doji_details_are_cut(self):
         p = alert_mail.parse("BX  DOJI GRUEN  M 0.618 @ 121.36  R: 0.24  ||  Level M 0.618 ...  | Typ Aktie MK 150B DV 900M  [Handy]")

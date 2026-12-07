@@ -319,6 +319,16 @@ async def notify_test(token: str = ""):
             "reason": "" if sent else "Telegram-Bot noch keine Nachricht von dir bekommen? Schreib ihm 'hallo' und versuch es nochmal."}
 
 
+@app.get("/other_alerts.csv")
+async def other_alerts_csv(token: str = ""):
+    """The Longterm script's text alerts (Achtung, HOLD, K=0, TP, EMA, ROT-GRUEN,
+    ABVERKAUF-UMKEHR ...) as received - source of the monthly signal review."""
+    _check_journal_token(token)
+    if not os.path.exists(settings.other_alerts_file):
+        raise HTTPException(status_code=404, detail="No text alerts recorded yet")
+    return FileResponse(settings.other_alerts_file, media_type="text/csv", filename="other_alerts.csv")
+
+
 @app.get("/positions")
 async def open_positions(token: str = ""):
     """The bot's open trades (Doji, red candle, TF) - checked by the deploy
