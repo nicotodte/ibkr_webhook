@@ -295,11 +295,33 @@ class IBKRClient:
             })
         return out
 
+    # Shares the K=0 long-term test holds (k0.py sets this). Every other strategy
+    # sees only the rest, so a Doji/TF flatten or stop never sells K=0 shares.
+    reserved_qty: Callable[[str, str], float] = staticmethod(lambda symbol, sec_type: 0.0)
+
     async def get_position(self, symbol: str) -> Optional[Position]:
         await self.connect()
         for pos in self.ib.positions():
-            if pos.contract.symbol == symbol:
+            if pos.contract.symbol != symbol:
+                continue
+            left = pos.position - self.reserved_qty(symbol, pos.contract.secType)
+            if left:
+                return pos._replace(position=left) if left != pos.position else pos
+        return None
+
+    async def get_position_raw(self, symbol: str, sec_type: str = "") -> Optional[Position]:
+        """The whole IBKR position, K=0 shares included (for k0.py)."""
+        await self.connect()
+        for pos in self.ib.positions():
+            if pos.contract.symbol == symbol and (not sec_type or pos.contract.secType == sec_type):
                 return pos
+        return None
+
+    def order_state(self, order_id: int):
+        """(status, filled, avg fill price) of an order this session knows, else None."""
+        for t in self.ib.trades():
+            if t.order.orderId == order_id:
+                return t.orderStatus.status, float(t.orderStatus.filled or 0), float(t.orderStatus.avgFillPrice or 0)
         return None
 
     async def place_market_order(self, contract, action: str, quantity: float) -> Trade:

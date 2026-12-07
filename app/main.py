@@ -21,6 +21,7 @@ from handlers import (
     manage_tf_positions,
 )
 import journal
+import k0
 import mr_shadow
 import notify
 import alert_mail
@@ -138,6 +139,16 @@ async def _watchdog_loop():
         await asyncio.sleep(WATCHDOG_INTERVAL_SECONDS)
 
 
+async def _k0_loop():
+    # follows up the K=0 test's buy/sell orders (GTC limits, fills, cancels)
+    while True:
+        try:
+            await k0.sync_orders()
+        except Exception:
+            logger.exception("Error in the K=0 order follow-up")
+        await asyncio.sleep(60)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     try:
@@ -157,7 +168,9 @@ async def lifespan(app: FastAPI):
     tf_task = asyncio.create_task(_tf_monitor_loop())
     mr_task = asyncio.create_task(_mr_shadow_loop())
     watchdog_task = asyncio.create_task(_watchdog_loop())
+    k0_task = asyncio.create_task(_k0_loop())
     yield
+    k0_task.cancel()
     watchdog_task.cancel()
     mr_task.cancel()
     tf_task.cancel()
@@ -281,6 +294,29 @@ async def red_signals_csv(token: str = ""):
     if not os.path.exists(settings.red_signals_file):
         raise HTTPException(status_code=404, detail="No red-candle signals recorded yet")
     return FileResponse(settings.red_signals_file, media_type="text/csv", filename="red_signals.csv")
+
+
+@app.get("/k0/positions")
+async def k0_positions(token: str = ""):
+    """K=0 long-term test: what is held (or still being bought/sold)."""
+    _check_journal_token(token)
+    return {"account_eur": settings.k0_account_eur, "pct": settings.k0_pct, "positions": k0.positions()}
+
+
+@app.get("/k0/trades.csv")
+async def k0_trades_csv(token: str = ""):
+    _check_journal_token(token)
+    if not os.path.exists(settings.k0_trades_file):
+        raise HTTPException(status_code=404, detail="No K=0 trades closed yet")
+    return FileResponse(settings.k0_trades_file, media_type="text/csv", filename="k0_trades.csv")
+
+
+@app.get("/k0/signals.csv")
+async def k0_signals_csv(token: str = ""):
+    _check_journal_token(token)
+    if not os.path.exists(settings.k0_signals_file):
+        raise HTTPException(status_code=404, detail="No K=0 signals yet")
+    return FileResponse(settings.k0_signals_file, media_type="text/csv", filename="k0_signals.csv")
 
 
 @app.get("/doji/trades.csv")
@@ -491,6 +527,13 @@ async def webhook(request: Request):
         raise HTTPException(status_code=401, detail="Invalid secret")
 
     logger.info("Alert received: event=%s symbol=%s trade_id=%s", alert.event, alert.symbol, alert.trade_id)
+
+    if alert.event in ("k0", "k0_tp"):
+        # K=0 long-term test: answer at once, the order runs in the background
+        task = asyncio.create_task(k0.handle_k0(alert) if alert.event == "k0" else k0.handle_k0_tp(alert))
+        _background.add(task)
+        task.add_done_callback(_background.discard)
+        return {"status": "accepted", "symbol": alert.symbol, "event": alert.event}
 
     if alert.event == "doji":
         # TradingView gives up on a webhook after about 3 seconds and logs a

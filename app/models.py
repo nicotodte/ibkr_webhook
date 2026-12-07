@@ -18,10 +18,12 @@ class BotAlert(BaseModel):
     - event="doji": symbol, trade_id, entry, stop and tier are required.
       Opens a Doji trade that the bot then manages on its own (quarter
       exits, stop ladder, trail) -- no further alerts follow.
+    - event="k0" / "k0_tp": K=0 long-term test (k0.py). level = timeframe
+      (M, 3M, 6M), entry = alert price, info = "type|currency|exchange".
     """
 
     secret: str
-    event: Literal["entry", "stop_to_breakeven", "level", "exit_all", "doji"]
+    event: Literal["entry", "stop_to_breakeven", "level", "exit_all", "doji", "k0", "k0_tp"]
     symbol: str
     trade_id: str
     entry: Optional[float] = None

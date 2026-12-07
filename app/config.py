@@ -199,6 +199,23 @@ class Settings(BaseSettings):
     mr_trades_file: str = "/data/mr_trades.csv"
     mr_state_file: str = "/data/mr_shadow.json"
 
+    # K=0 long-term test (k0.py; user 07.12.2026). The Hold script sends K=0 on
+    # Monat/3M/6M (event "k0") and the TP K=100 after it (event "k0_tp"). The bot
+    # buys k0_pct of a virtual test account of k0_account_eur per signal (one
+    # position per symbol and timeframe, no adding, no stop) and sells all of it
+    # at the TP. Held for months to years: never flattened at the close, and the
+    # other strategies don't see these shares. Monthly report by mail.
+    k0_enabled: bool = True
+    k0_account_eur: float = 100000.0
+    k0_pct: str = "M:3,3M:4,6M:5"
+    # No buy when the ask has run more than this far above the alert price.
+    k0_max_ask_above_pct: float = 5.0
+    # A buy/sell order that has not filled after this many days is cancelled.
+    k0_pending_days: int = 5
+    k0_positions_file: str = "/data/k0_positions.json"
+    k0_trades_file: str = "/data/k0_trades.csv"
+    k0_signals_file: str = "/data/k0_signals.csv"
+
     # Where open-position state (symbol -> trade_id/qty/stop order) is
     # persisted so it survives a webhook container restart.
     state_file: str = "/data/positions.json"
