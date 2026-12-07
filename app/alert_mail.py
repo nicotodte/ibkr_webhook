@@ -57,8 +57,6 @@ def category(text: str) -> str:
         return "dojig"
     if "DOJI GELB" in text or "DOJI ORANGE" in text:
         return "doji"
-    if "  ROT-GRUEN 1m" in text:
-        return "rg"
     if "  ABVERKAUF-UMKEHR 1m" in text:
         return "flush"
     return "other"

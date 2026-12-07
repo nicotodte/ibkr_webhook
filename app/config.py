@@ -227,7 +227,7 @@ class Settings(BaseSettings):
     mail_user: str = ""
     mail_password: str = ""
     mail_to: str = ""
-    mail_immediate: str = "ema,hold,dojig"
+    mail_immediate: str = "ema,hold,dojig,flush"
     mail_digest: str = "k0,tp"
     alert_digest_seconds: float = 30.0
 

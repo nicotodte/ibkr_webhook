@@ -38,7 +38,6 @@ class Parse(unittest.TestCase):
         self.assertEqual(alert_mail.category("X  DOJI GRUEN  W 0.618 @ 2  R: 1"), "dojig")
         self.assertEqual(alert_mail.category("X  DOJI ORANGE  ohne Level @ 2"), "doji")
         self.assertEqual(alert_mail.category(TP_SMALL), "tp")
-        self.assertEqual(alert_mail.category("BTCUSD  ROT-GRUEN 1m @ 43570  SL: 43235  (rote Kerze -1.2 %)"), "rg")
         self.assertEqual(alert_mail.category("BTCUSD  ABVERKAUF-UMKEHR 1m @ 43305  SL: 42032  (Fall -5.85 % in 15 Min)"), "flush")
 
     def test_doji_details_are_cut(self):
@@ -93,6 +92,23 @@ class Routing(unittest.TestCase):
         self.assertEqual(len(tg), 1)
         self.assertIn("ETHA  HOLD", tg[0])
         self.assertEqual(len(mails), 1)
+
+    def test_capitulation_signal_goes_to_telegram_and_mail(self):
+        tg, mails = [], []
+
+        async def fake_tg(text):
+            tg.append(text)
+            return True
+
+        async def fake_mail(subject, body):
+            mails.append(subject)
+            return True
+        text = "BTCUSD  ABVERKAUF-UMKEHR 1m @ 42574.71  SL: 42299.71  (Fall -5.65 % in 60 Min, Docht 40 %)  | Typ Aktie MK - DV 30B  [Handy]"
+        with mock.patch.object(alert_mail.notify, "send", fake_tg), mock.patch.object(alert_mail, "send_mail", fake_mail):
+            run(alert_mail.handle_text(text))
+        self.assertEqual(len(tg), 1)
+        self.assertEqual(len(mails), 1)
+        self.assertIn("ABVERKAUF-UMKEHR", mails[0])
 
     def test_green_doji_result_note(self):
         tg = []
