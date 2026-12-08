@@ -51,6 +51,10 @@ class Parse(unittest.TestCase):
         self.assertEqual(alert_mail.category("X  K=0  W @ 2"), "k0")
         self.assertEqual(alert_mail.category("just text"), "other")
 
+    def test_capitulation_on_every_timeframe_is_flush(self):
+        for tf in ("5m", "10m", "15m", "30m"):
+            self.assertEqual(alert_mail.category(f"SMCI  ABVERKAUF-UMKEHR {tf} @ 21.65  SL: 21.0"), "flush")
+
     def test_capitulation_with_doji_is_flush(self):
         t = "BTCUSD  ABVERKAUF-UMKEHR 1m (Tief bestaetigt) + DOJI ORANGE @ 43305  SL: 42032"
         self.assertEqual(alert_mail.category(t), "flush")

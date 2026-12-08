@@ -53,7 +53,7 @@ _KINDS = (
     ("DOJI GRUEN", "dojig"),
     ("DOJI GELB", "doji"),
     ("DOJI ORANGE", "doji"),
-    ("ABVERKAUF-UMKEHR 1m", "flush"),
+    ("ABVERKAUF-UMKEHR", "flush"),   # 1m, 5m, 10m, 15m, 30m
 )
 
 
