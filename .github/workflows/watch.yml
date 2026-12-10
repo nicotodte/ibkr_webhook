@@ -1,0 +1,34 @@
+# Daily bot watch without Claude (replaces the Claude tasks "Bot-Check vor
+# Börsenstart" and the daily reviews, to save Claude usage).
+# Before the US open: is the bot up and logged in? After the close: open
+# trades, signals that ended in an error, buys not filled. Silent when all is
+# well; problems go out by mail + Telegram through the bot. When the bot does
+# not answer at all, the run fails and GitHub mails the repository owner.
+# Touches nothing on the server: it only reads /health, /positions and the journals.
+name: Bot-Wache
+
+on:
+  schedule:
+    - cron: "45 13 * * 1-5"    # 08:45 New York in winter (09:45 in summer)
+    - cron: "40 21 * * 1-5"    # after the close
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "preopen oder close"
+        default: "preopen"
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the bot
+        env:
+          DOMAIN: ${{ vars.DOMAIN || secrets.DOMAIN }}
+          JOURNAL_TOKEN: ${{ secrets.JOURNAL_TOKEN }}
+          MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || (github.event.schedule == '40 21 * * 1-5' && 'close' || 'preopen') }}
+        run: python tools/daily_watch.py "$MODE"
