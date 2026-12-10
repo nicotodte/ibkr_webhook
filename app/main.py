@@ -22,6 +22,7 @@ from handlers import (
 )
 import journal
 import k0
+import market_mood
 import mr_shadow
 import notify
 import alert_mail
@@ -169,7 +170,9 @@ async def lifespan(app: FastAPI):
     mr_task = asyncio.create_task(_mr_shadow_loop())
     watchdog_task = asyncio.create_task(_watchdog_loop())
     k0_task = asyncio.create_task(_k0_loop())
+    mood_task = asyncio.create_task(market_mood.refresh_loop())
     yield
+    mood_task.cancel()
     k0_task.cancel()
     watchdog_task.cancel()
     mr_task.cancel()
@@ -509,6 +512,7 @@ async def webhook(request: Request):
         try:
             journal.append_row(settings.other_alerts_file, journal.OTHER_ALERT_FIELDS, {
                 "time_utc": journal.now_utc(), "text": text.strip()[:400].replace("\n", " | "),
+                **market_mood.columns(),
             })
         except Exception:
             logger.exception("Could not write the ignored-alerts journal")

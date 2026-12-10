@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from config import settings
+import market_mood
 from ibkr_client import DelayedMarketDataError, ibkr_client
 from models import BotAlert
 from sizing import SizingError, calculate_quantity
@@ -507,6 +508,7 @@ def _journal_doji_signal(alert: BotAlert, breadth: int, result: dict) -> None:
             "risk_usd": result.get("risk_usd", ""),
             "level": alert.level or "",
             "info": alert.info or "",
+            **market_mood.columns(),
             **journal.candle_columns(alert.candle),
         })
     except Exception:
@@ -1011,6 +1013,7 @@ def log_tf_signal(alert: BotAlert, result: dict, ladder_log: bool = True):
             "slippage_pct_of_risk": _r(result.get("slippage_pct_of_risk")),
             "detail": detail,
             "info": (alert.info or "") if alert.event == "entry" else "",
+            **market_mood.columns(),
         })
     except Exception:
         logger.exception("Could not write the TF signal journal")

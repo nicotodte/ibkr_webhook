@@ -18,6 +18,8 @@ SIGNAL_FIELDS = [
     "time_utc", "symbol", "tier", "trade_id", "alert_entry", "alert_stop",
     "status", "reason", "quantity", "bid", "ask", "spread_pct",
     "spread_pct_of_risk", "slippage_pct_of_risk", "detail", "breadth", "risk_usd", "level", "info",
+    # market mood at the signal (market_mood.py)
+    "vix", "vix_chg_pct",
     # the Doji candle itself, to find out which shapes run best (candle_columns)
     "candle_open", "candle_high", "candle_low", "candle_close", "range_pct", "body_pct",
     "lower_wick_pct", "upper_wick_pct", "lower_wick_x_body", "range_atr", "vol_ratio",
@@ -290,7 +292,7 @@ def read_all(path: str) -> list:
 TF_SIGNAL_FIELDS = [
     "time_utc", "symbol", "event", "trade_id", "level", "alert_entry", "alert_stop",
     "status", "reason", "quantity", "fill_price", "bid", "ask", "spread_pct",
-    "spread_pct_of_risk", "slippage_pct_of_risk", "detail", "info", "stand",
+    "spread_pct_of_risk", "slippage_pct_of_risk", "detail", "info", "vix", "vix_chg_pct", "stand",
 ]
 
 TF_TRADE_FIELDS = [
@@ -307,7 +309,7 @@ TF_TRADE_FIELDS = [
 TF_LADDER_FIELDS = ["time_utc", "symbol", "event", "trade_id", "level", "new_stop", "taken", "stand"]
 
 # Texts the bot ignores (Achtung / HOLD / K=0 of the Longterm script), kept for later review.
-OTHER_ALERT_FIELDS = ["time_utc", "text", "stand"]
+OTHER_ALERT_FIELDS = ["time_utc", "text", "vix", "vix_chg_pct", "stand"]
 
 
 def candle_columns(candle: Optional[dict]) -> dict:
