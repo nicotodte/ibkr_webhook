@@ -109,14 +109,16 @@ class IBKRClient:
     async def qualify_stock(self, symbol: str, exchange: str, currency: str) -> Stock:
         await self.connect()
         contract = Stock(symbol, exchange, currency)
-        qualified = await self.ib.qualifyContractsAsync(contract)
+        # ib_async returns None in place of a contract it could not qualify
+        # (SOXL 07.12.: [None] -> "'NoneType' object has no attribute 'secIdType'").
+        qualified = [c for c in await self.ib.qualifyContractsAsync(contract) if c is not None]
         if not qualified:
             raise RuntimeError(f"Could not qualify contract for symbol {symbol}")
         return qualified[0]
 
     async def qualify_cfd(self, symbol: str, currency: str) -> CFD:
         await self.connect()
-        qualified = await self.ib.qualifyContractsAsync(CFD(symbol, "SMART", currency))
+        qualified = [c for c in await self.ib.qualifyContractsAsync(CFD(symbol, "SMART", currency)) if c is not None]
         if not qualified:
             raise RuntimeError(f"IBKR offers no CFD for {symbol}")
         return qualified[0]
