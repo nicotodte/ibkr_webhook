@@ -108,8 +108,12 @@ gilt für die Doji- und die TF-Seiten.
 
 **Leiter-Alarme vor dem Einstieg:** TradingView liefert den 0.843-Alarm
 („Stop auf Einstieg“) oft ein paar Sekunden vor dem Einstiegs-Alarm. Leiter-Alarme
-ohne passenden offenen Trade merkt sich der Bot `TF_LADDER_BUFFER_SECONDS` (600)
-lang und wendet sie direkt nach dem Kauf in der richtigen Reihenfolge an. Vorher
+ohne passenden offenen Trade kann sich der Bot `TF_LADDER_BUFFER_SECONDS` lang
+merken und nach dem Kauf anwenden. **Seit 10.12. aus (0):** diese Alarme stammen
+von der Signalkerze selbst (Hoch über den Leiter-Levels, also VOR dem Kauf
+erreicht); beim VZ-Trade verkaufte der Bot deshalb sofort nach dem Kauf. Zusätzlich
+ignoriert der Bot jeden Leiter-Alarm, dessen neuer Stop nicht unter dem aktuellen
+Bid liegt (`stop_above_market`). Wenn eingeschaltet, gilt: Vorher
 wartet er, bis IBKR die neue bzw. nach einem Teilverkauf die verkleinerte Position
 zeigt (`TF_LADDER_POSITION_WAIT_SECONDS`, 10), damit nichts doppelt verkauft wird;
 zeigt IBKR sie nicht, lässt er den Rest lieber aus. Nachgeholte Alarme stehen in

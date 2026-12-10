@@ -236,6 +236,18 @@ async def handle_entry(alert: BotAlert) -> dict:
     }
 
 
+async def _current_bid(contract) -> Optional[float]:
+    """The bid right now, or None if it can't be read (then the ladder alert
+    is applied as before rather than dropped)."""
+    try:
+        samples = await ibkr_client.get_quote_samples(contract, 0.0, lambda s: True, timeout=5.0)
+        bid = samples[-1].bid if samples else 0.0
+        return bid if bid and bid > 0 else None
+    except Exception as exc:
+        logger.warning("No bid for the ladder check: %s", exc)
+        return None
+
+
 async def handle_stop_to_breakeven(alert: BotAlert) -> dict:
     state = await position_store.get(alert.symbol)
     if not state or state.status != "open":
@@ -257,6 +269,13 @@ async def handle_stop_to_breakeven(alert: BotAlert) -> dict:
     contract = await ibkr_client.qualify_stock(
         alert.symbol, settings.default_exchange, settings.default_currency
     )
+    bid = await _current_bid(contract)
+    if bid is not None and state.entry_price >= bid:
+        # The level was not reached since the buy (VZ 09.12.): a stop at the
+        # entry would sit at or above the market and sell at once.
+        logger.info("Ignoring stop_to_breakeven for %s: entry %.2f not below the bid %.2f",
+                    alert.symbol, state.entry_price, bid)
+        return {"status": "ignored", "reason": "stop_above_market", "bid": bid}
     # Deliberately not pos.avgCost: IBKR folds the commission into it, so at
     # one share a $1 commission puts "breakeven" a full dollar above the real
     # entry -- i.e. a SELL stop above the market, which fires immediately.
@@ -293,6 +312,14 @@ async def handle_level(alert: BotAlert) -> dict:
     contract = await ibkr_client.qualify_stock(
         alert.symbol, settings.default_exchange, settings.default_currency
     )
+
+    bid = await _current_bid(contract)
+    if bid is not None and alert.new_stop >= bid:
+        # Stale ladder alert: its stop would sit at or above the market, so
+        # neither sell nor move the stop (the level was passed before the buy).
+        logger.info("Ignoring level %s for %s: new stop %.2f not below the bid %.2f",
+                    alert.level, alert.symbol, alert.new_stop, bid)
+        return {"status": "ignored", "reason": "stop_above_market", "bid": bid}
 
     sell_qty = qty if qty <= 1 else qty // 2
     if sell_qty > 0:

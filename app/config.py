@@ -172,7 +172,10 @@ class Settings(BaseSettings):
     # before their entry has been bought -- TradingView often delivers the
     # 0.843 alert a few seconds before the entry -- are kept this long and
     # applied right after the buy. 0 switches it off.
-    tf_ladder_buffer_seconds: float = 600.0
+    # OFF since 10.12.: the alerts that arrive before the entry come from the
+    # signal candle itself (its high lies above the ladder levels, reached
+    # BEFORE the buy). Applying them sold VZ right after buying it.
+    tf_ladder_buffer_seconds: float = 0.0
     # Before applying them, wait at most this long for IBKR to show the new
     # (or, after a sell, the reduced) position, so nothing is sold twice.
     tf_ladder_position_wait_seconds: float = 10.0

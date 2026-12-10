@@ -33,6 +33,7 @@ class LadderBuffer(unittest.TestCase):
             mock.patch.object(handlers, "is_within_trading_hours", lambda *a, **k: True),
             mock.patch.object(handlers, "LADDER_REPLAY_IN_BACKGROUND", False),
             mock.patch.object(settings, "tf_ladder_position_wait_seconds", 0.0),
+            mock.patch.object(settings, "tf_ladder_buffer_seconds", 600.0),   # off by default
         ]
         for p in self.patches:
             p.start()
@@ -102,6 +103,35 @@ class LadderBuffer(unittest.TestCase):
         self.assertEqual(st.status, "open")              # trade kept, not finalised
         self.assertEqual(st.stop_price, 99.0)
         self.assertEqual([o for o in self.ib.orders if o[0] == "SELL"], [])
+
+    def test_off_by_default(self):
+        self.assertEqual(type(settings).model_fields["tf_ladder_buffer_seconds"].default, 0.0)
+
+    def test_a_level_whose_stop_is_above_the_market_changes_nothing(self):
+        # VZ 09.12.: bought 47.89, "0.707 reached" from the signal candle, stop 48.00
+        run(handlers.handle_entry(self.a()))
+
+        async def quote(contract, *a, **k):
+            return [SimpleNamespace(bid=99.2, ask=99.3)]
+
+        self.ib.get_quote_samples = quote
+        res = run(handlers.handle_level(self.lvl(new_stop=99.5)))
+        self.assertEqual(res["reason"], "stop_above_market")
+        res = run(handlers.handle_stop_to_breakeven(self.be()))          # entry 100, bid 99.2
+        self.assertEqual(res["reason"], "stop_above_market")
+        st = run(position_store.get("NVS"))
+        self.assertEqual((st.quantity, st.stop_price), (100, 99.0))
+        self.assertEqual([o for o in self.ib.orders if o[0] == "SELL"], [])
+
+    def test_a_level_really_reached_is_applied(self):
+        run(handlers.handle_entry(self.a()))
+
+        async def quote(contract, *a, **k):
+            return [SimpleNamespace(bid=101.0, ask=101.1)]
+
+        self.ib.get_quote_samples = quote
+        self.assertEqual(run(handlers.handle_level(self.lvl(new_stop=99.5)))["status"], "partial_exit")
+        self.assertEqual(run(handlers.handle_stop_to_breakeven(self.be()))["status"], "stop_updated")
 
     def test_a_rejected_entry_applies_nothing(self):
         run(handlers.handle_stop_to_breakeven(self.be()))

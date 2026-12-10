@@ -37,6 +37,7 @@ REASON_DE = {
     "no_open_position": "kein offener Trade",
     "trade_id_mismatch": "Alarm gehörte zu einem anderen Trade",
     "no_live_position": "Position bei IBKR nicht mehr vorhanden",
+    "stop_above_market": "Level seit dem Kauf nicht erreicht (Stop läge über dem Kurs)",
 }
 
 
