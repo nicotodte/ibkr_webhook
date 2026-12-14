@@ -20,6 +20,7 @@ from ib_async import LimitOrder
 
 import journal
 import mr_logic
+import notify
 from config import settings
 from ibkr_client import ibkr_client
 
@@ -27,6 +28,8 @@ logger = logging.getLogger("ibkr_webhook.mr_shadow")
 
 _lock = asyncio.Lock()
 _close_cache: dict = {}   # day -> close time (or None = closed)
+_last_reconnect = 0.0     # monotonic time of the last forced reconnect
+RECONNECT_GAP_SECONDS = 60
 
 
 def _load_state() -> dict:
@@ -111,6 +114,70 @@ async def _contracts(symbol: str):
     return stock, stock
 
 
+def _connected() -> bool:
+    try:
+        return bool(ibkr_client.ib.isConnected())
+    except Exception:
+        return True   # a client without isConnected (tests): assume connected
+
+
+async def _ensure_connected() -> bool:
+    """Connect if the line is down. Used only in the MR window, where a missed
+    check costs a whole day; the watchdog reconnects only once a minute."""
+    if _connected():
+        return True
+    try:
+        await asyncio.wait_for(ibkr_client.connect(), timeout=20)
+    except Exception as exc:
+        logger.warning("MR: could not connect to the gateway: %s", exc)
+    return _connected()
+
+
+async def _reconnect(reason: str) -> None:
+    """Drop and rebuild the gateway connection once all quotes failed.
+    Only in the last minutes before the close, after the Doji/TF flatten."""
+    global _last_reconnect
+    loop = asyncio.get_event_loop()
+    if loop.time() - _last_reconnect < RECONNECT_GAP_SECONDS:
+        return
+    _last_reconnect = loop.time()
+    logger.warning("MR: no quotes for any symbol (%s), reconnecting to the gateway", reason)
+    try:
+        await ibkr_client.disconnect()
+        await asyncio.wait_for(ibkr_client.connect(), timeout=30)
+    except Exception as exc:
+        logger.warning("MR: reconnect failed: %s", exc)
+
+
+async def _note(text: str) -> None:
+    try:
+        await notify.send(text)
+    except Exception:
+        logger.exception("MR: could not send the note")
+
+
+async def _precheck(state: dict, day) -> None:
+    """15 minutes before the close: connection and a SPY quote. Never forces a
+    reconnect here (Doji/TF trades may still be open), it only connects a
+    line that is down and reports what is wrong."""
+    state["precheck_day"] = day.isoformat()
+    _save_state(state)
+    ok = await _ensure_connected()
+    problem = "" if ok else "keine Verbindung zum Gateway"
+    if ok:
+        try:
+            stock = await ibkr_client.qualify_stock(symbols()[0], settings.default_exchange, settings.default_currency)
+            await _quote(stock)
+        except Exception as exc:
+            problem = f"kein Kurs fuer {symbols()[0]} ({str(exc)[:80]})"
+    if problem:
+        logger.warning("MR pre-check: %s", problem)
+        await _note(f"MR-Vorpruefung {settings.mr_precheck_minutes_before_close} Min vor Schluss: {problem}. "
+                    f"Der Bot versucht es ab {settings.mr_minutes_before_close} Min vor Schluss weiter.")
+    else:
+        logger.info("MR pre-check ok: connected, %s quote received", symbols()[0])
+
+
 def _row(**kw) -> dict:
     return {"time_utc": journal.now_utc(), **kw}
 
@@ -188,12 +255,26 @@ async def run_if_due(now: Optional[datetime] = None) -> Optional[str]:
         day = local.date()
         if state.get("last_run_day") == day.isoformat():
             return None
+        if day not in _close_cache and not _connected():
+            # No line and no known close: assume 16:00 to decide whether the
+            # window is near; only then try to connect.
+            guess = datetime.combine(day, datetime.min.time().replace(hour=16), tzinfo=tz)
+            first = guess - timedelta(minutes=max(settings.mr_precheck_minutes_before_close, settings.mr_minutes_before_close))
+            if not (first <= local < guess + timedelta(minutes=5)):
+                return None
+            if not await _ensure_connected():
+                return "no_connection"
         close = await _session_close(day)
         if close is None:
             state["last_run_day"] = day.isoformat()
             _save_state(state)
             return "closed"
         start = close - timedelta(minutes=settings.mr_minutes_before_close)
+        pre = close - timedelta(minutes=settings.mr_precheck_minutes_before_close)
+        if (settings.mr_precheck_minutes_before_close > settings.mr_minutes_before_close
+                and pre <= local < start and state.get("precheck_day") != day.isoformat()):
+            await _precheck(state, day)
+            return None
         if local < start:
             return None
         if local >= close:
@@ -205,18 +286,27 @@ async def run_if_due(now: Optional[datetime] = None) -> Optional[str]:
                     day=day.isoformat(), symbol=sym, action="missed", reason="no_check_before_close"))
             state["last_run_day"] = day.isoformat()
             _save_state(state)
+            if missing:
+                await _note(f"MR-Pruefung heute verpasst ({', '.join(missing)}): bis zum Schluss keine Verbindung "
+                            f"oder keine Kurse. Siehe mr/signals.csv.")
             return "missed"
+        if not await _ensure_connected():
+            return "no_connection"
         now_iso = now.isoformat(timespec="seconds")
         checked = state.get("checked", {})
         if checked.get("day") != day.isoformat():
             checked = {"day": day.isoformat(), "symbols": []}
+        tried, failed, last_err = 0, 0, ""
         for sym in symbols():
             if sym in checked["symbols"]:
                 continue
+            tried += 1
             try:
                 row = await check_symbol(sym, state, day, now_iso)
                 checked["symbols"].append(sym)
             except Exception as exc:
+                failed += 1
+                last_err = f"{type(exc).__name__}: {str(exc)[:80]}"
                 # Not marked as checked: tried again on the next pass until
                 # the close (e.g. no market data while the user is logged in).
                 logger.exception("MR check failed for %s", sym)
@@ -230,6 +320,10 @@ async def run_if_due(now: Optional[datetime] = None) -> Optional[str]:
             state["last_run_day"] = day.isoformat()
             _save_state(state)
             return "done"
+        if tried and failed == tried:
+            # Every symbol failed (10.12.: "No live bid/ask" for 5 minutes on a
+            # connected line): rebuild the connection before the next pass.
+            await _reconnect(last_err)
         return "retry"
 
 

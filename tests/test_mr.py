@@ -210,5 +210,40 @@ class TestShadowDay(unittest.TestCase):
         self.assertEqual(rows[-1]["action"], "error")
 
 
+    def test_precheck_reconnect_and_missed_note(self):
+        d = date(2026, 12, 10)
+        fake = FakeIBKR(self._bars(d - timedelta(days=1), [500.0] * 250), 500, 500.1,
+                        "20261210:0930-20261210:1600")
+        notes, calls = [], []
+
+        async def broken(*a, **k):
+            raise RuntimeError("No live bid/ask received")
+
+        async def note(text):
+            notes.append(text)
+            return True
+
+        async def disconnect():
+            calls.append("disconnect")
+
+        async def connect():
+            calls.append("connect")
+        fake.get_quote_samples = broken
+        fake.disconnect, fake.connect = disconnect, connect
+        self.mr._last_reconnect = -1e9
+        with mock.patch.object(self.mr, "ibkr_client", fake), \
+                mock.patch.object(self.settings, "mr_precheck_minutes_before_close", 15), \
+                mock.patch.object(self.mr.notify, "send", note):
+            self.assertIsNone(run(self.mr.run_if_due(self._at(d, 15, 46))))       # pre-check
+            self.assertEqual(len(notes), 1)
+            self.assertIn("kein Kurs", notes[0])
+            self.assertIsNone(run(self.mr.run_if_due(self._at(d, 15, 47))))       # only once
+            self.assertEqual(len(notes), 1)
+            self.assertEqual(run(self.mr.run_if_due(self._at(d, 15, 56))), "retry")
+            self.assertEqual(calls, ["disconnect", "connect"])                     # all failed -> reconnect
+            self.assertEqual(run(self.mr.run_if_due(self._at(d, 16, 1))), "missed")
+            self.assertEqual(len(notes), 2)
+            self.assertIn("verpasst", notes[1])
+
 if __name__ == "__main__":
     unittest.main()

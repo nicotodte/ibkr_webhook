@@ -106,8 +106,9 @@ async def _mr_shadow_loop():
     # day shortly before the close. Skips passes while the gateway is down.
     while True:
         try:
-            if ibkr_client.ib.isConnected():
-                await mr_shadow.run_if_due()
+            # Runs even while the gateway is down: near the close it connects
+            # itself (mr_shadow._ensure_connected) instead of losing the day.
+            await mr_shadow.run_if_due()
         except Exception:
             logger.exception("Error in the MR signal log")
         await asyncio.sleep(MR_POLL_INTERVAL_SECONDS)

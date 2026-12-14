@@ -203,6 +203,11 @@ class Settings(BaseSettings):
     mr_instrument: Literal["CFD", "STK"] = "CFD"
     mr_notional_usd: float = 25000.0
     mr_minutes_before_close: int = 5
+    # Pre-check this many minutes before the close: is the gateway connected and does
+    # SPY get a live quote? If not, connect and send a Telegram note, so the real check
+    # at mr_minutes_before_close has a working line (08.12.: gateway down at the close,
+    # 10.12.: connected but no quotes for 5 minutes -> both days missed). 0 = off.
+    mr_precheck_minutes_before_close: int = 15
     mr_use_whatif: bool = True
     # CFD financing per year on the position value, for each night held
     # (IBKR: benchmark rate + spread; an estimate, check IBKR's CFD page).
