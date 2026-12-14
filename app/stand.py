@@ -12,6 +12,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 
 import journal
 
@@ -21,11 +22,18 @@ VERSION_FIELDS = [
 
 _SECRET_PARTS = ("secret", "token", "password", "mail_user", "mail_to")
 
+# A secret pasted into the wrong setting (06.12.2026: the Telegram bot token
+# landed in TELEGRAM_CHAT_ID and was written to versions.csv) is caught by what
+# the value looks like, not by the name of the setting.
+_SECRET_VALUE = re.compile(r"\d{6,12}:[A-Za-z0-9_-]{30,}|[0-9a-fA-F]{32,}")
+MASKED = "<geheim>"
+
 
 def snapshot(settings_dict: dict) -> dict:
     """The settings worth comparing: all of them except anything secret."""
     return {
-        k: v for k, v in sorted(settings_dict.items())
+        k: (MASKED if isinstance(v, str) and _SECRET_VALUE.search(v) else v)
+        for k, v in sorted(settings_dict.items())
         if not any(part in k.lower() for part in _SECRET_PARTS)
     }
 

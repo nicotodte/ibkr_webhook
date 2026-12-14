@@ -29,6 +29,24 @@ class StandTest(unittest.TestCase):
         stand.register(self.versions, self.app, self.settings)
         self.assertNotIn("geheim", open(self.versions).read())
 
+    def test_secret_in_the_wrong_setting_is_masked_by_its_look(self):
+        token = "123456789:AAH" + "x" * 32
+        wrong = {**self.settings, "telegram_chat_id": token, "other_id": "d" * 32}
+        snap = stand.snapshot(wrong)
+        self.assertEqual(snap["telegram_chat_id"], stand.MASKED)
+        self.assertEqual(snap["other_id"], stand.MASKED)
+        stand.register(self.versions, self.app, wrong)
+        text = open(self.versions).read()
+        self.assertNotIn(token, text)
+        self.assertNotIn("d" * 32, text)
+
+    def test_normal_values_stay_readable(self):
+        snap = stand.snapshot({**self.settings, "telegram_chat_id": "5322995512", "telegram_chat_file": "/data/chat.txt",
+                               "mail_host": "mail.gmx.net"})
+        self.assertEqual(snap["telegram_chat_id"], "5322995512")
+        self.assertEqual(snap["telegram_chat_file"], "/data/chat.txt")
+        self.assertEqual(snap["mail_host"], "mail.gmx.net")
+
     def test_same_state_is_recorded_once(self):
         a = stand.register(self.versions, self.app, self.settings)
         b = stand.register(self.versions, self.app, self.settings)
