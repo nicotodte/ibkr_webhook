@@ -90,6 +90,14 @@ class Settings(BaseSettings):
     # 0, both Supertrends red, EMAs in order. Runs on the Doji engine (quarters at
     # 2/5/10 R, ladder stop, trail) but is sized and journaled on its own.
     doji_risk_red_usd: float = 50.0
+    # TEST "Entdeckung 12.12." (tier "test", Hold Pine v63): a Doji whose 1m RSI low of
+    # the last 30 minutes is 13-26 and whose close is 1-2.4 % below the 1m EMA 55.
+    # Chart learning 12.12.2026 simulated it at +0.38 R per signal with ONE exit at
+    # 2 R and no breakeven stop; the same signals traded with the normal exits made
+    # -0.35 R. So the test trades like the simulation: all but one share at 2 R,
+    # stop never moved to the entry. Paper only, to collect data.
+    doji_risk_test_usd: float = 50.0
+    doji_test_breakeven_r: float = 0.0  # 0 = never move the stop to the entry
     # Entry window for Doji trades. Many good orange Dojis come in the first
     # minutes after the open, so unlike the TF entries they are not skipped.
     # The alert comes a few seconds after the Doji candle closed, often into
@@ -110,6 +118,7 @@ class Settings(BaseSettings):
     doji_trail_r_yellow: float = 5.0
     doji_trail_r_orange: float = 3.0
     doji_trail_r_red: float = 5.0
+    doji_trail_r_test: float = 3.0
     # Orange sells this share of the position at 2 R (instead of a quarter at
     # 2, 5 and 10 R); the rest trails. 0.25 = quarters like green and yellow.
     doji_orange_first_target_share: float = 0.25

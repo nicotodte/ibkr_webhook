@@ -194,7 +194,7 @@ def bucket(rs: list) -> dict:
 def stats(rows: list) -> dict:
     """Win rate, P&L and R per tier and in total from doji_trades.csv rows."""
     out = {"total": bucket(rows)}
-    for tier in ("green", "yellow", "orange"):
+    for tier in ("green", "yellow", "orange", "test"):
         out[tier] = bucket([x for x in rows if x.get("tier") == tier])
     return out
 
@@ -223,7 +223,7 @@ def _doji_bar_secs(trade_id: str) -> Optional[int]:
     return (ms // 60000 - 1) * 60
 
 
-TIER_CODE = {"green": "g", "yellow": "y", "orange": "o"}
+TIER_CODE = {"green": "g", "yellow": "y", "orange": "o", "test": "t"}
 
 
 def tv_export(trade_rows: list, signal_rows: list, open_trades: list, max_chars: int = 4000) -> str:

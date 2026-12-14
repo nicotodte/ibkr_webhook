@@ -157,3 +157,16 @@ class BreadthCount(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class TestTier(unittest.TestCase):
+    """TEST Entdeckung 12.12.: all but one share at 2 R, like the simulation."""
+    def test_split(self):
+        self.assertEqual(doji.split_for_tier(10, "test"), [9, 0, 0, 1])
+        self.assertEqual(doji.split_for_tier(2, "test"), [1, 0, 0, 1])
+        self.assertEqual(doji.split_for_tier(1, "test"), [0, 0, 0, 1])
+
+    def test_no_breakeven_with_infinite_threshold(self):
+        stop, _ = doji.ladder_stop(100.0, 1.0, 101.9, 99.0, 3.0, float("inf"))
+        self.assertEqual(stop, 99.0)

@@ -462,7 +462,16 @@ def _doji_risk(tier: str) -> float:
         "yellow": settings.doji_risk_yellow_usd,
         "orange": settings.doji_risk_orange_usd,
         "red": settings.doji_risk_red_usd,
+        "test": settings.doji_risk_test_usd,
     }[tier]
+
+
+def _doji_breakeven_r(tier: Optional[str]) -> float:
+    """R at which the stop moves to the entry. The test tier keeps its first stop
+    (doji_test_breakeven_r 0 = never), like the simulation it is checking."""
+    if tier == "test":
+        return settings.doji_test_breakeven_r if settings.doji_test_breakeven_r > 0 else float("inf")
+    return settings.doji_breakeven_r
 
 
 def _doji_trail_r(tier: str) -> float:
@@ -471,6 +480,7 @@ def _doji_trail_r(tier: str) -> float:
         "yellow": settings.doji_trail_r_yellow,
         "orange": settings.doji_trail_r_orange,
         "red": settings.doji_trail_r_red,
+        "test": settings.doji_trail_r_test,
     }.get(tier, settings.doji_trail_r_orange)
 
 
@@ -601,7 +611,7 @@ async def _handle_doji(alert: BotAlert, breadth: int = 0) -> dict:
     # More risk when many Dojis come at once (broad sell-off), less for a
     # lone one -- every signal is still taken.
     mult = settings.doji_breadth_high_mult if breadth >= settings.doji_breadth_min_signals else settings.doji_breadth_low_mult
-    if alert.tier == "red":
+    if alert.tier in ("red", "test"):
         mult = 1.0
     risk_usd = _doji_risk(alert.tier) * mult
     logger.info("Doji %s: %s other Dojis in the last %.0f min -> risk x%.1f = %.0f USD",
@@ -863,7 +873,7 @@ async def _manage_doji(state: TradeState):
         state.high_water,
         state.stop_price,
         _doji_trail_r(state.tier),
-        settings.doji_breakeven_r,
+        _doji_breakeven_r(state.tier),
     )
     if trailing and not state.trailing:
         state.trailing = True

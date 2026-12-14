@@ -41,6 +41,10 @@ def split_for_tier(quantity: int, tier: str, orange_first_share: float = 0.75) -
     orange Dojis mostly reach 2-3 R and then turn (test 17.11.: 47 signals,
     +28.2 R instead of +21.8 R). The trail keeps at least one share.
     """
+    if tier == "test" and quantity >= 2:
+        # TEST Entdeckung 12.12.: like the simulation, everything at 2 R; one share
+        # keeps the trailing stop order so the exit plan stays the same shape.
+        return [quantity - 1, 0, 0, 1]
     if tier != "orange" or orange_first_share <= 0.25 or quantity < 2:
         return split_quarters(quantity)
     first = min(int(quantity * orange_first_share), quantity - 1)
