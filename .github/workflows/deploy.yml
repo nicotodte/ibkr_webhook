@@ -69,12 +69,21 @@ jobs:
           go = True
           # The user (07.12.2026): never deploy while a trade is open, at any time,
           # unless they explicitly said so (= FORCE).
+          # 15.12.2026: some GitHub runners cannot reach the server at all. Unknown
+          # open trades used to count as "none" - that could restart the bot during a
+          # trade. Now: not reachable = no deploy (except FORCE); the next run tries again.
           try:
               open_trades = json.load(urllib.request.urlopen(os.environ["POSITIONS"], timeout=20)).get("open", [])
           except Exception as exc:
-              open_trades = []
-              print("open trades unknown (older bot without /positions):", exc)
-          if open_trades and os.environ.get("NOW") != "true" and os.environ.get("FORCE") != "true":
+              open_trades = None
+              print("open trades unknown, server not reachable from this runner:", exc)
+          if open_trades is None and os.environ.get("FORCE") != "true":
+              go = False
+              msg = "NOT deploying: cannot check for open trades (server not reachable from this GitHub runner) - next push or the daily run tries again"
+              if os.environ.get("NOW") == "true":
+                  raise SystemExit(msg)
+              print(msg)
+          elif open_trades and os.environ.get("NOW") != "true" and os.environ.get("FORCE") != "true":
               go = False
               names = ", ".join(f"{t['symbol']} ({t['strategy']})" for t in open_trades)
               print(f"NOT deploying: {len(open_trades)} trade(s) open: {names} - next push or the daily run tries again")
