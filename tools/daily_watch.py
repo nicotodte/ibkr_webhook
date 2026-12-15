@@ -35,10 +35,14 @@ def rows(path: str) -> list:
         return []
 
 
-# A network blip between GitHub and Hostinger is not a dead bot (15.12.2026: "Network is
-# unreachable" for ~2 minutes, the bot itself ran fine). So a failed connection is tried
-# again for up to NET_RETRY_SECONDS before the run fails and GitHub mails.
-NET_RETRY_SECONDS = 360
+# A network problem between GitHub and Hostinger is not a dead bot. 15.12.2026 twice
+# "Network is unreachable" from a GitHub runner while the bot ran fine and other runners
+# reached it (the deploy check 12 minutes earlier) - the fault sat on that one runner, so
+# retrying on it for 6 minutes did not help. Now: the first runner tries for 2 minutes,
+# then hands over to a second, fresh runner (job "watch2" in watch.yml), which tries for
+# 6 minutes. Only if that fails too does the run fail and GitHub mails.
+SECOND_RUNNER = bool(os.environ.get("SECOND_RUNNER"))
+NET_RETRY_SECONDS = 360 if SECOND_RUNNER else 120
 NET_PAUSE_SECONDS = 30
 
 
@@ -62,6 +66,20 @@ def health() -> dict:
         if time.monotonic() + NET_PAUSE_SECONDS > deadline:
             return last
         time.sleep(NET_PAUSE_SECONDS)
+
+
+def diagnose() -> None:
+    """Print which way fails (IPv4/IPv6, bot or the internet as a whole) for the run log."""
+    import socket
+    host = BASE.split("//", 1)[1].split("/", 1)[0].split(":")[0]
+    for name in (host, "api.github.com"):
+        for fam, label in ((socket.AF_INET, "IPv4"), (socket.AF_INET6, "IPv6")):
+            try:
+                addr = socket.getaddrinfo(name, 443, fam, socket.SOCK_STREAM)[0][4]
+                with socket.create_connection(addr[:2], timeout=8):
+                    print(f"diagnose: {name} {label} {addr[0]} ok")
+            except Exception as exc:
+                print(f"diagnose: {name} {label} failed: {exc}")
 
 
 def report(subject: str, body: str) -> None:
@@ -98,6 +116,12 @@ def main() -> int:
     h = health()
     print("health:", h)
     if "error" in h or h.get("status") != "ok":
+        diagnose()
+        if not SECOND_RUNNER and os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+                fh.write("unreachable=true\n")
+            print("Bot von diesem GitHub-Rechner nicht erreichbar - ein zweiter Rechner prüft noch einmal.")
+            return 0
         print("Bot antwortet nicht - der Lauf schlägt fehl, GitHub schickt dir eine Mail.")
         return 1
     if not h.get("ib_connected"):

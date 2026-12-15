@@ -21,14 +21,38 @@ jobs:
   watch:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      unreachable: ${{ steps.check.outputs.unreachable }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Check the bot
+        id: check
         env:
           DOMAIN: ${{ vars.DOMAIN || secrets.DOMAIN }}
           JOURNAL_TOKEN: ${{ secrets.JOURNAL_TOKEN }}
+          MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || (github.event.schedule == '40 21 * * 1-5' && 'close' || 'preopen') }}
+        run: python tools/daily_watch.py "$MODE"
+
+  # 15.12.2026: twice a GitHub runner could not reach the server at all ("Network is
+  # unreachable") while the bot ran fine. Then a second, fresh runner checks again;
+  # only if it fails too does the run fail and GitHub mail.
+  watch2:
+    needs: watch
+    if: needs.watch.outputs.unreachable == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the bot again from another runner
+        env:
+          DOMAIN: ${{ vars.DOMAIN || secrets.DOMAIN }}
+          JOURNAL_TOKEN: ${{ secrets.JOURNAL_TOKEN }}
+          SECOND_RUNNER: "1"
           MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || (github.event.schedule == '40 21 * * 1-5' && 'close' || 'preopen') }}
         run: python tools/daily_watch.py "$MODE"
