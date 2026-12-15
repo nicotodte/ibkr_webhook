@@ -35,17 +35,33 @@ def rows(path: str) -> list:
         return []
 
 
+# A network blip between GitHub and Hostinger is not a dead bot (15.12.2026: "Network is
+# unreachable" for ~2 minutes, the bot itself ran fine). So a failed connection is tried
+# again for up to NET_RETRY_SECONDS before the run fails and GitHub mails.
+NET_RETRY_SECONDS = 360
+NET_PAUSE_SECONDS = 30
+
+
 def health() -> dict:
     last = {}
-    for _ in range(3):           # the first call may only start the IBKR connection
+    not_logged_in = 0
+    deadline = time.monotonic() + NET_RETRY_SECONDS
+    while True:
         try:
-            last = json.loads(get("/health"))
+            last = json.loads(get("/health", timeout=15))
             if last.get("ib_connected"):
                 return last
+            not_logged_in += 1     # the first call may only start the IBKR connection
+            if not_logged_in >= 3:
+                return last
+            time.sleep(20)
+            continue
         except Exception as exc:
             last = {"error": str(exc)}
-        time.sleep(20)
-    return last
+            print(f"health: no answer ({exc}), trying again in {NET_PAUSE_SECONDS} s")
+        if time.monotonic() + NET_PAUSE_SECONDS > deadline:
+            return last
+        time.sleep(NET_PAUSE_SECONDS)
 
 
 def report(subject: str, body: str) -> None:
