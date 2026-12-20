@@ -88,6 +88,47 @@ async def _quote(contract) -> tuple:
     return float(q.bid), float(q.ask)
 
 
+# 16.12.2026: no live bid/ask for any ETF for 5 minutes before the close (3rd missed
+# day after 08.12./10.12.). Likely IBKR's "competing live session": while someone is
+# logged in to the real account (phone app, TWS), the paper account gets no live
+# quotes. Historical bars usually still come, and for a rule on the daily close the
+# last 1-minute bar is good enough. Older than BAR_MAX_AGE_SECONDS counts as no price.
+BAR_MAX_AGE_SECONDS = 600
+
+
+async def _bar_price(contract, now: Optional[datetime] = None) -> float:
+    """Close of the last 1-minute bar (regular and extended hours), if it is fresh."""
+    bars = await asyncio.wait_for(
+        ibkr_client.ib.reqHistoricalDataAsync(contract, "", "1800 S", "1 min", "TRADES", False, 2),
+        timeout=20,
+    )
+    if not bars:
+        raise RuntimeError("no 1-min bars")
+    b = bars[-1]
+    if not isinstance(b.date, datetime):
+        raise RuntimeError(f"last bar has no time ({b.date})")
+    ts = b.date if b.date.tzinfo else b.date.replace(tzinfo=timezone.utc)
+    age = ((now or datetime.now(timezone.utc)) - ts).total_seconds()
+    if age > BAR_MAX_AGE_SECONDS:
+        raise RuntimeError(f"last 1-min bar {int(age)} s old")
+    if not mr_logic.valid_number(b.close) or float(b.close) <= 0:
+        raise RuntimeError("1-min bar without price")
+    return float(b.close)
+
+
+async def _etf_price(stock) -> tuple:
+    """(bid, ask, detail). Live quote, else the last 1-minute bar (bid = ask = its close)."""
+    try:
+        bid, ask = await _quote(stock)
+        return bid, ask, ""
+    except Exception as exc:
+        try:
+            px = await _bar_price(stock)
+        except Exception as exc2:
+            raise RuntimeError(f"{str(exc)[:80]}; Minutenkerze: {str(exc2)[:60]}") from exc
+        return px, px, f"kein Live-Kurs, letzte Minutenkerze genommen ({str(exc)[:60]})"
+
+
 async def _commission(contract, action: str, qty: int, price: float) -> tuple:
     """(commission USD, source). IBKR's what-if preview of this exact order
     gives the account's real commission; it is never executed."""
@@ -167,7 +208,9 @@ async def _precheck(state: dict, day) -> None:
     if ok:
         try:
             stock = await ibkr_client.qualify_stock(symbols()[0], settings.default_exchange, settings.default_currency)
-            await _quote(stock)
+            _, _, fb = await _etf_price(stock)
+            if fb:
+                logger.warning("MR pre-check: %s", fb)
         except Exception as exc:
             problem = f"kein Kurs fuer {symbols()[0]} ({str(exc)[:80]})"
     if problem:
@@ -185,13 +228,15 @@ def _row(**kw) -> dict:
 async def check_symbol(symbol: str, state: dict, day, now_iso: str) -> dict:
     trade_c, stock = await _contracts(symbol)
     bars = await _daily_closes(stock)
-    bid_e, ask_e = await _quote(stock)
-    detail = ""
-    try:
-        bid, ask = await _quote(trade_c) if trade_c is not stock else (bid_e, ask_e)
-    except Exception as exc:
-        bid, ask = bid_e, ask_e
-        detail = f"CFD-Kurs fehlte, ETF-Kurs genommen ({str(exc)[:80]})"
+    bid_e, ask_e, detail = await _etf_price(stock)
+    if detail or trade_c is stock:
+        bid, ask = bid_e, ask_e          # no live ETF quote: the CFD will not have one either
+    else:
+        try:
+            bid, ask = await _quote(trade_c)
+        except Exception as exc:
+            bid, ask = bid_e, ask_e
+            detail = f"CFD-Kurs fehlte, ETF-Kurs genommen ({str(exc)[:80]})"
     live = (bid_e + ask_e) / 2
     closes = mr_logic.with_today(bars, day, live)
     ind = mr_logic.indicators(closes)

@@ -99,6 +99,8 @@ class FakeIB:
         return [SimpleNamespace(liquidHours=self.o.hours)]
 
     async def reqHistoricalDataAsync(self, contract, *a):
+        if len(a) > 2 and a[2] == "1 min":
+            return self.o.minute_bars
         return [SimpleNamespace(date=d, close=c) for d, c in self.o.bars]
 
     async def whatIfOrderAsync(self, contract, order):
@@ -113,6 +115,7 @@ class FakeIBKR:
     def __init__(self, bars, bid, ask, hours):
         self.bars, self.bid, self.ask, self.hours = bars, bid, ask, hours
         self.whatifs = []
+        self.minute_bars = []
         self.ib = FakeIB(self)
 
     async def qualify_stock(self, symbol, *a):
@@ -244,6 +247,38 @@ class TestShadowDay(unittest.TestCase):
             self.assertEqual(run(self.mr.run_if_due(self._at(d, 16, 1))), "missed")
             self.assertEqual(len(notes), 2)
             self.assertIn("verpasst", notes[1])
+
+    def test_no_live_quote_uses_last_minute_bar(self):
+        # 16.12.2026: no live bid/ask for all ETFs before the close -> day missed.
+        d = date(2026, 12, 16)
+        rising = [500 + i * 0.5 for i in range(250)]
+        hist = rising + [rising[-1] - 4, rising[-1] - 8]
+        fake = FakeIBKR(self._bars(d - timedelta(days=1), hist), 0, 0, "20261216:0930-20261216:1600")
+
+        async def broken(*a, **k):
+            raise RuntimeError("No live bid/ask received")
+        fake.get_quote_samples = broken
+        now = self._at(d, 15, 56)
+        # the bar's age is measured against the real clock
+        fake.minute_bars = [SimpleNamespace(date=datetime.now(timezone.utc) - timedelta(minutes=1), close=600.0)]
+        with mock.patch.object(self.mr, "ibkr_client", fake):
+            self.assertEqual(run(self.mr.run_if_due(now)), "done")
+        rows = list(csv.DictReader(open(self.settings.mr_signals_file)))
+        self.assertEqual(rows[-1]["action"], "buy")
+        self.assertIn("Minutenkerze", rows[-1]["detail"])
+        state = json.load(open(self.settings.mr_state_file))
+        self.assertEqual(state["positions"]["QQQ"]["entry_ask"], 600.0)
+
+    def test_stale_minute_bar_is_no_price(self):
+        now = datetime(2026, 12, 16, 20, 56, tzinfo=timezone.utc)
+        fake = FakeIBKR([], 0, 0, "")
+        fake.minute_bars = [SimpleNamespace(date=now - timedelta(minutes=30), close=600.0)]
+        with mock.patch.object(self.mr, "ibkr_client", fake):
+            with self.assertRaises(RuntimeError):
+                run(self.mr._bar_price(SimpleNamespace(symbol="QQQ"), now))
+            fake.minute_bars = [SimpleNamespace(date=now - timedelta(minutes=2), close=600.0)]
+            self.assertEqual(run(self.mr._bar_price(SimpleNamespace(symbol="QQQ"), now)), 600.0)
+
 
 if __name__ == "__main__":
     unittest.main()
