@@ -8,6 +8,7 @@ import sys
 import tempfile
 import types
 import unittest
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest import mock
 
@@ -208,6 +209,33 @@ class K0Test(unittest.TestCase):
         with mock.patch.object(ibkr_client, "connect", mock.AsyncMock()), \
                 mock.patch.object(ibkr_client, "ib", SimpleNamespace(positions=lambda: [Pos(held)])):
             self.assertIsNone(run(ibkr_client.get_position("NVDA")))
+
+    def test_option_positions_are_not_the_bots_trades(self):
+        class Pos:
+            def __init__(self, sec_type, q):
+                self.contract = SimpleNamespace(symbol="QQQ", secType=sec_type); self.position = q
+
+            def _replace(self, position):
+                return Pos(self.contract.secType, position)
+        with mock.patch.object(ibkr_client, "connect", mock.AsyncMock()), \
+                mock.patch.object(ibkr_client, "ib", SimpleNamespace(positions=lambda: [Pos("OPT", -1), Pos("CFD", 50)])):
+            self.assertEqual(run(ibkr_client.get_position("QQQ")).position, 50)
+        with mock.patch.object(ibkr_client, "connect", mock.AsyncMock()), \
+                mock.patch.object(ibkr_client, "ib", SimpleNamespace(positions=lambda: [Pos("OPT", -1)])):
+            self.assertIsNone(run(ibkr_client.get_position("QQQ")))
+
+    def test_option_fills_are_not_the_bots_fills(self):
+        now = datetime.now(timezone.utc)
+
+        def fill(sec_type, side, qty, price):
+            return SimpleNamespace(
+                contract=SimpleNamespace(symbol="QQQ", secType=sec_type), commissionReport=None,
+                execution=SimpleNamespace(execId=f"{sec_type}-{side}", side=side, shares=qty, price=price, time=now))
+        fills = [fill("STK", "BOT", 50, 612.4), fill("OPT", "SLD", 1, 3.84), fill("CFD", "SLD", 20, 615.0)]
+        with mock.patch.object(ibkr_client, "ib", SimpleNamespace(fills=lambda: fills)):
+            # the real method: setUp puts the fake client's version on the instance
+            got = type(ibkr_client).fills_for(ibkr_client, "QQQ", now - timedelta(minutes=5))
+        self.assertEqual([(f["side"], f["qty"]) for f in got], [("BOT", 50.0), ("SLD", 20.0)])
 
 
 if __name__ == "__main__":

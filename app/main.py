@@ -202,8 +202,10 @@ async def health():
             await ibkr_client.connect()
         except Exception:
             logger.warning("Health check: IB Gateway still unreachable", exc_info=True)
+    # options_ignored: the options scanner only trades in the paper account while
+    # this is true (get_position and fills_for skip options, so its puts are not taken for ours).
     return {"status": "ok", "ib_connected": ibkr_client.ib.isConnected(), "stand": journal.STAND,
-            "code": CODE_HASH}
+            "code": CODE_HASH, "options_ignored": True}
 
 
 def journal_token() -> str:

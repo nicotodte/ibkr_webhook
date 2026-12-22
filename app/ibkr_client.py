@@ -278,10 +278,11 @@ class IBKRClient:
     def fills_for(self, symbol: str, since) -> list[dict]:
         """Executions of this symbol since `since` (aware datetime), from the
         fills ib_async has collected this session (it loads the day's
-        executions on connect). Feeds the Doji trade journal."""
+        executions on connect, other clients' included). Feeds the Doji trade
+        journal. Options are skipped: a sold QQQ put also reads "QQQ"."""
         out = []
         for f in self.ib.fills():
-            if f.contract.symbol != symbol or f.execution.time < since:
+            if f.contract.symbol != symbol or f.contract.secType == "OPT" or f.execution.time < since:
                 continue
             commission = 0.0
             report = f.commissionReport
@@ -304,7 +305,9 @@ class IBKRClient:
     async def get_position(self, symbol: str) -> Optional[Position]:
         await self.connect()
         for pos in self.ib.positions():
-            if pos.contract.symbol != symbol:
+            # Options carry the underlying's symbol (a short QQQ put reads "QQQ", -1):
+            # taken for the bot's own trade, that trade would count as closed.
+            if pos.contract.symbol != symbol or pos.contract.secType == "OPT":
                 continue
             left = pos.position - self.reserved_qty(symbol, pos.contract.secType)
             if left:
