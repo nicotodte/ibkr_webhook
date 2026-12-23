@@ -129,6 +129,16 @@ class Settings(BaseSettings):
     # lost (-8.6 R). 0 = market order like before.
     doji_entry_cap_pct_of_risk: float = 50.0
     doji_entry_fill_timeout_seconds: float = 10.0
+    # 11.12.2026: an IBIT buy was given up 2 s after its cancel while still
+    # "Submitted", filled later and sat as 277 CFDs without a stop. After a cancel
+    # the bot now waits this long for IBKR's final status; an order still open
+    # after that is watched (and re-cancelled) for up to LATE_FILL_WATCH_HOURS,
+    # and a late fill gets its stop like a normal entry.
+    entry_settle_seconds: float = 15.0
+    late_fill_watch_hours: float = 8.0
+    # Stock/CFD positions in the account that neither the bot nor K=0 knows are
+    # reported once by Telegram (never sold). 0 = off.
+    reconcile_interval_seconds: float = 900.0
     # The buy limit sits this share of the risk above the ask (never above the
     # cap above); the size is computed from it.
     doji_entry_above_ask_pct_of_risk: float = 10.0

@@ -24,6 +24,7 @@ import journal
 import k0
 import market_mood
 import mr_shadow
+import reconcile
 import notify
 import alert_mail
 import watchdog
@@ -151,6 +152,17 @@ async def _k0_loop():
         await asyncio.sleep(60)
 
 
+async def _reconcile_loop():
+    # stock/CFD positions neither the bot nor K=0 knows -> one Telegram note each
+    await asyncio.sleep(120)       # let the connection and the stores settle first
+    while settings.reconcile_interval_seconds > 0:
+        try:
+            await reconcile.check_unknown_positions()
+        except Exception:
+            logger.exception("Error in the account reconcile")
+        await asyncio.sleep(settings.reconcile_interval_seconds)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     try:
@@ -172,7 +184,9 @@ async def lifespan(app: FastAPI):
     watchdog_task = asyncio.create_task(_watchdog_loop())
     k0_task = asyncio.create_task(_k0_loop())
     mood_task = asyncio.create_task(market_mood.refresh_loop())
+    reconcile_task = asyncio.create_task(_reconcile_loop())
     yield
+    reconcile_task.cancel()
     mood_task.cancel()
     k0_task.cancel()
     watchdog_task.cancel()

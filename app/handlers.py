@@ -13,6 +13,7 @@ from spread import assess_entry_quotes
 from state import TradeState, doji_key, position_store, store_key
 import doji
 import journal
+import notify
 from trading_hours import (
     is_extended_session,
     is_regular_session,
@@ -187,12 +188,36 @@ async def handle_entry(alert: BotAlert) -> dict:
 
     opened_at = datetime.now(timezone.utc) - timedelta(seconds=30)
     buy_trade = await ibkr_client.place_market_order(contract, "BUY", quantity)
+    filled_qty = 0
     try:
         filled_qty = int(await ibkr_client.wait_for_fill(buy_trade))
     except Exception as exc:
-        logger.warning("Rejecting entry for %s: buy order did not fill (%s)", alert.symbol, exc)
-        return {"status": "rejected", "reason": "order_not_filled"}
+        logger.warning("TF buy for %s not filled in time (%s)", alert.symbol, exc)
+    final = True
+    if filled_qty < quantity:
+        # Same as the Doji buy (IBIT 11.12.2026): a buy left working can fill
+        # later without any stop. Cancel it and wait for IBKR's final status.
+        await ibkr_client.cancel_order(buy_trade.order.orderId)
+        final = await _settle_after_cancel(buy_trade)
+        filled_qty = int(buy_trade.orderStatus.filled or 0)
+    if filled_qty <= 0:
+        detail = _order_detail(buy_trade)
+        if not final:
+            args = (alert, contract, buy_trade, quantity, quote, opened_at)
+            _watch_late_fill(buy_trade, f"TF {alert.symbol}", lambda qty: _tf_late_fill(*args, qty))
+            detail = (detail + "; nach Storno noch offen, wird beobachtet")[:300]
+        logger.warning("Rejecting entry for %s: buy order did not fill (%s)", alert.symbol, detail)
+        return {"status": "rejected", "reason": "order_not_filled", "detail": detail}
+    if not final:
+        await notify.send(f"ACHTUNG TF {alert.symbol}: Kauf teilweise ausgefuehrt ({filled_qty} von {quantity}), "
+                          "der Rest ist nach dem Storno noch offen. Was davon spaeter noch ausgefuehrt wird, "
+                          "hat keinen Stopp - bitte in IBKR pruefen.")
+    return await _tf_open(alert, contract, buy_trade, filled_qty, quantity, quote, opened_at)
 
+
+async def _tf_open(alert: BotAlert, contract, buy_trade, filled_qty: int, quantity: int, quote, opened_at) -> dict:
+    """Protect a filled TF buy with its stop and store the trade."""
+    spread_pct = quote.spread_pct
     if filled_qty != quantity:
         logger.warning(
             "Partial fill for %s: requested=%s filled=%s -- sizing stop off the actual fill",
@@ -234,6 +259,84 @@ async def handle_entry(alert: BotAlert) -> dict:
         "spread_pct_of_risk": quote.spread_pct_of_risk,
         "slippage_pct_of_risk": quote.slippage_pct_of_risk,
     }
+
+
+async def _tf_late_fill(alert: BotAlert, contract, buy_trade, quantity: int, quote, opened_at,
+                        filled_qty: int) -> str:
+    """A TF buy that was given up filled after all (see _handle_doji)."""
+    cur = await position_store.get(alert.symbol)
+    dj = await position_store.get(doji_key(alert.symbol))
+    if (cur and cur.status == "open") or (dj and dj.status in ("open", "closing")):
+        st = await ibkr_client.place_stop_order(contract, "SELL", filled_qty, alert.stop)
+        return (f"Auf {alert.symbol} war schon ein anderer Trade offen: nur einfacher Stopp {alert.stop} "
+                f"(Order {st.order.orderId}), die Stuecke verwaltet der Bot nicht.")
+    await _tf_open(alert, contract, buy_trade, filled_qty, quantity, quote, opened_at)
+    return f"Wie ein normaler Einstieg uebernommen: Stopp {alert.stop}."
+
+
+ORDER_DONE = ("Filled", "Cancelled", "ApiCancelled", "Inactive")
+LATE_FILL_POLL_SECONDS = 5.0
+LATE_FILL_RECANCEL_SECONDS = 60.0
+_late_fill_tasks: set = set()
+
+
+async def _settle_after_cancel(trade, timeout: Optional[float] = None) -> bool:
+    """After a cancel: wait for IBKR's final status. True when it came."""
+    timeout = settings.entry_settle_seconds if timeout is None else timeout
+    waited = 0.0
+    while trade.orderStatus.status not in ORDER_DONE and waited < timeout:
+        await asyncio.sleep(0.5)
+        waited += 0.5
+    return trade.orderStatus.status in ORDER_DONE
+
+
+def _watch_late_fill(trade, what: str, on_fill) -> None:
+    task = asyncio.create_task(_late_fill_watch(trade, what, on_fill))
+    _late_fill_tasks.add(task)
+    task.add_done_callback(_late_fill_tasks.discard)
+
+
+async def _late_fill_watch(trade, what: str, on_fill, poll: Optional[float] = None,
+                           max_seconds: Optional[float] = None) -> str:
+    """Follow a buy that is still open after its cancel until IBKR closes it.
+    Re-sends the cancel every minute. A late fill is handed to on_fill(qty),
+    which protects it; every step goes out by Telegram. Returns what happened."""
+    max_seconds = settings.late_fill_watch_hours * 3600 if max_seconds is None else max_seconds
+    poll = LATE_FILL_POLL_SECONDS if poll is None else poll
+    oid = trade.order.orderId
+    await notify.send(f"ACHTUNG {what}: Kauforder {oid} ist nach dem Storno noch offen "
+                      f"(Status {trade.orderStatus.status}). Der Bot beobachtet sie weiter und setzt bei "
+                      "einer spaeten Ausfuehrung den Stopp.")
+    waited = since_cancel = 0.0
+    while trade.orderStatus.status not in ORDER_DONE:
+        if waited >= max_seconds:
+            await notify.send(f"ACHTUNG {what}: Kauforder {oid} nach {waited / 3600:.1f} Std. immer noch offen "
+                              f"(Status {trade.orderStatus.status}) - bitte in IBKR pruefen und stornieren.")
+            return "still_open"
+        await asyncio.sleep(poll)
+        waited += poll
+        since_cancel += poll
+        if since_cancel >= LATE_FILL_RECANCEL_SECONDS and trade.orderStatus.status not in ORDER_DONE:
+            since_cancel = 0.0
+            try:
+                await ibkr_client.cancel_order(oid)
+            except Exception:
+                logger.exception("%s: re-cancel of order %s failed", what, oid)
+    filled = int(trade.orderStatus.filled or 0)
+    if filled <= 0:
+        logger.info("%s: order %s ended %s without a fill", what, oid, trade.orderStatus.status)
+        await notify.send(f"Entwarnung {what}: Kauforder {oid} ist jetzt storniert, nichts ausgefuehrt.")
+        return "cancelled"
+    try:
+        text = await on_fill(filled)
+    except Exception as exc:
+        logger.exception("%s: protecting the late fill of order %s failed", what, oid)
+        await notify.send(f"ACHTUNG {what}: Kauforder {oid} wurde doch noch ausgefuehrt ({filled} Stueck), "
+                          f"der Stopp konnte NICHT gesetzt werden ({str(exc)[:120]}). Sofort in IBKR pruefen!")
+        return "unprotected"
+    await notify.send(f"ACHTUNG {what}: Kauforder {oid} wurde doch noch ausgefuehrt ({filled} Stueck zu "
+                      f"{trade.orderStatus.avgFillPrice}). {text}")
+    return "protected"
 
 
 async def _current_bid(contract) -> Optional[float]:
@@ -697,20 +800,37 @@ async def _handle_doji(alert: BotAlert, breadth: int = 0) -> dict:
         await ibkr_client.wait_for_fill(buy_trade, timeout=settings.doji_entry_fill_timeout_seconds)
     except Exception as exc:
         logger.warning("Doji buy for %s not filled in time (%s)", alert.symbol, exc)
+    final = True
     if buy_trade.orderStatus.status != "Filled":
         # Never leave a buy working: filling later it would be a position
-        # without any stop that the bot doesn't know about. Cancel the rest,
-        # give IBKR a moment, then protect whatever did fill.
+        # without any stop that the bot doesn't know about. Cancel the rest and
+        # wait for IBKR's final status -- "Submitted" is none (11.12.2026: IBIT
+        # was given up 2 s after the cancel, filled later and sat as 277 CFDs
+        # without a stop until 23.12.). Then protect whatever did fill.
         await ibkr_client.cancel_order(buy_trade.order.orderId)
-        await asyncio.sleep(2)
+        final = await _settle_after_cancel(buy_trade)
     filled_qty = int(buy_trade.orderStatus.filled or 0)
     if filled_qty <= 0:
         detail = _order_detail(buy_trade)
+        if not final:
+            args = (alert, key, contract, data_contract, sec_type, buy_trade, quantity, quote, risk_usd, opened_at, limit)
+            _watch_late_fill(buy_trade, f"Doji {alert.symbol}", lambda qty: _doji_late_fill(*args, qty))
+            detail = (detail + "; nach Storno noch offen, wird beobachtet")[:300]
         logger.warning("Rejecting Doji for %s: buy order did not fill (%s)", alert.symbol, detail)
         return {"status": "rejected", "reason": "order_not_filled", "detail": detail}
     if filled_qty < quantity:
         logger.warning("Doji %s: only %s of %s filled, protecting those", alert.symbol, filled_qty, quantity)
+    if not final:
+        await notify.send(f"ACHTUNG Doji {alert.symbol}: Kauf teilweise ausgefuehrt ({filled_qty} von {quantity}), "
+                          "der Rest ist nach dem Storno noch offen. Was davon spaeter noch ausgefuehrt wird, "
+                          "hat keinen Stopp - bitte in IBKR pruefen.")
+    return await _doji_open(alert, key, contract, data_contract, sec_type, buy_trade, filled_qty, quantity,
+                            quote, risk_usd, opened_at, limit)
 
+
+async def _doji_open(alert: BotAlert, key: str, contract, data_contract, sec_type: str, buy_trade,
+                     filled_qty: int, quantity: int, quote, risk_usd: float, opened_at, limit) -> dict:
+    """Protect a filled Doji buy (stops, targets) and store the trade."""
     fill = buy_trade.orderStatus.avgFillPrice or quote.ask
     stop = doji.floor_cent(alert.stop)
     risk = fill - stop
@@ -789,6 +909,24 @@ async def _handle_doji(alert: BotAlert, breadth: int = 0) -> dict:
         "risk_usd": risk_usd,
         "detail": ("CFD " if sec_type == "CFD" else "") + (f"limit {limit} fill {fill}" if limit is not None else f"fill {fill}"),
     }
+
+
+async def _doji_late_fill(alert: BotAlert, key: str, contract, data_contract, sec_type: str, buy_trade,
+                          quantity: int, quote, risk_usd: float, opened_at, limit, filled_qty: int) -> str:
+    """A Doji buy that was given up filled after all: take it over like a normal
+    entry, or -- if another Doji trade on the symbol is open by now -- at least
+    put a plain stop under the late shares."""
+    cur = await position_store.get(key)
+    if cur and cur.status in ("open", "closing"):
+        stop = doji.floor_cent(alert.stop)
+        st = await ibkr_client.place_stop_order(contract, "SELL", filled_qty, stop)
+        return (f"Es war schon ein anderer Doji-Trade auf {alert.symbol} offen: nur einfacher Stopp {stop} "
+                f"(Order {st.order.orderId}), die Stuecke verwaltet der Bot nicht.")
+    res = await _doji_open(alert, key, contract, data_contract, sec_type, buy_trade, filled_qty, quantity,
+                           quote, risk_usd, opened_at, limit)
+    return (f"Wie ein normaler Einstieg uebernommen: Stopp {doji.floor_cent(alert.stop)}, Ziele "
+            + ", ".join(str(t["price"]) for t in res.get("targets", [])) + ".")
+
 
 
 FLAT_PASSES_TO_CLOSE = 3
